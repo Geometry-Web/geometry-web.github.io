@@ -1,0 +1,46 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { item, plugin, checks } from '../assets/studio/extensions.mjs'
+import { request, results } from '../assets/studio/levels.mjs'
+test('Compatibility targets, optional dependencies and version checks', () => {
+  const m = {
+    gd: { win: '2.209', mac: '2.208' },
+    dependencies: { lib: '>=v1.1.0', optional: { importance: 'suggested' } },
+  }
+  assert.deepEqual(checks(m, []), ['Missing lib'])
+  assert.deepEqual(checks(m, [{ id: 'lib', version: 'v1.10.0' }]), [])
+  assert.equal(checks(m, [{ id: 'lib', version: 'v1.0.0' }], 'mac').length, 2)
+})
+test('Declarative extensions enforce permissions and item IDs', () => {
+  const p = {
+    id: 'demo',
+    version: '1',
+    apiVersion: 1,
+    description: 'Demo',
+    name: 'Test',
+    author: 'Test',
+    dependencies: [],
+    permissions: [],
+    items: [{ id: 'demo:tile', name: 'Tile' }],
+  }
+  assert.throws(() => plugin(p))
+  assert.equal(plugin({ ...p, permissions: ['items'] }).items[0].category, 'Custom')
+  assert.throws(() => plugin({ ...p, permissions: ['network'] }))
+  assert.throws(() => item({ name: 'x', id: 'a:b', texture: 'https://example.org/x.png' }))
+  assert.throws(() => item({ name: 'x', id: '123' }))
+})
+test('GD transport deduplicates requests and rejects malformed responses', async () => {
+  const fixture = '1:123:2:Example:6:22:10:54#22:ExampleCreator:1##1:0:10'
+  let count = 0
+  globalThis.window = {
+    fetchGdApi: async () => {
+      count++
+      return new Response(fixture)
+    },
+  }
+  const [data] = await Promise.all([request(false, { page: 0 }), request(false, { page: 0 })])
+  assert.equal(count, 1)
+  assert.equal(data.levels[0].creator, 'ExampleCreator')
+  assert.throws(() => results('<html>'))
+  await assert.rejects(request(true, { levelID: 123 }))
+})

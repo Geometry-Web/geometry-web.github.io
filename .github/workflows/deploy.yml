@@ -1,7 +1,3 @@
-# Build the Vite app and deploy dist/ to GitHub Pages on every push to main.
-# Set VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY as repository variables
-# (Settings → Secrets and variables → Actions → Variables).
-
 name: Deploy to GitHub Pages
 
 on:
@@ -25,25 +21,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Install
-        working-directory: web
-        run: npm ci
-
-      - name: Test frontend
-        working-directory: web
-        run: npm test
-
-      - name: Build
-        working-directory: web
-        run: npm run build
-        env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - name: Stage the static client
+        run: |
+          mkdir dist
+          cp -R index.html assets wd_branding dist/
+          rm dist/assets/levels/dwnload.py
+          test -s dist/assets/studio/launch.mjs
+          test -s dist/assets/scripts/core/main.js
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -51,7 +35,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: web/dist
+          path: dist
 
   deploy:
     needs: build
@@ -63,3 +47,4 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+

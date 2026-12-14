@@ -1,145 +1,67 @@
-# Geometry Dash Recreation
 
-A Geometry Dash-inspired game built **from scratch** with a custom TypeScript
-engine. No Cocos2d, no Phaser, no PixiJS, no Three.js, no game framework — just
-TypeScript, HTML5, CSS, WebGL 2 (with a Canvas 2D fallback), Web Audio, and
-IndexedDB, plus a small Node.js/Express/SQLite backend for accounts and online
-features.
+## Studio upgrade
 
-## Highlights
+Run `npm ci` and `npm start`, then open **Studio** in the upper-right corner of the game. See the [migration and compatibility guide](MIGRATION.md) and [extension SDK](SDK.md). The historical feature list below describes the original game.
 
-- **Custom engine** — fixed-step physics (`FixedStepper`) decoupled from a
-  `requestAnimationFrame` render loop, with interpolation, frame-delta clamping
-  and tab-suspension handling.
-- **Custom renderer** — a batched WebGL 2 triangle pipeline (one draw call per
-  frame) with an automatic Canvas 2D fallback.
-- **8 game modes** — Cube, Ship, Ball, UFO, Wave, Robot, Spider, Swing — each
-  with distinct controls/physics.
-- **Playable levels** — spikes, blocks, orbs, pads, speed/gravity/mode portals,
-  coins, checkpoints, progress %, HUD, pause menu, practice mode.
-- **Level editor** — place/erase objects on a grid, undo, save (IndexedDB),
-  playtest.
-- **Backend** — registration/login (scrypt-hashed passwords, opaque sessions),
-  online levels with 4 visibility modes, per-user sharing with granular
-  permissions, friends, comments, notifications. All permissions are enforced
-  server-side.
-- **Tests** — 17 frontend unit/integration tests (physics, collision, schema,
-  stepping) and 6 backend API tests (accounts + the full sharing workflow).
+> [!NOTE]
+> This project is still in development, and is not yet complete. Please be patient with us as we work on it, and please report any bugs you find to the Discord server (specifically on the #`bug-report` forum) or the Issues page on this repository. Thank you for your support!
 
-## Quick start
+<div align="center">
+  <img  
+  alt="Web Dashers" 
+  src="./wd_branding/wordmark/wordmark_1080.png" 
+  />
+  <p>
+  <strong>A modded Geometry Dash demo with extra features added!</strong>
+  </p>
+  <a 
+  href="https://web-dashers.github.io/" 
+  target="_blank">
+    <img 
+    width="279" 
+    height="89" 
+    alt="PlayOnline" 
+    src="https://github.com/user-attachments/assets/830fc500-f289-4b96-9686-4fbb5b9af3f5" 
+    />
+  </a>
+  &nbsp;
+  <a 
+  href="https://discord.gg/h6xYNUBFnq" 
+  target="_blank">
+    <img 
+    width="279" 
+    height="89" 
+    alt="JoinTheDiscord" 
+    src="https://github.com/user-attachments/assets/285a9de1-e72a-491a-9dd4-3d31887e73b2" 
+    />
+  </a>
+</div>
 
-### No npm — just open the game
+---
 
-`standalone.html` is a single self-contained file (game + menus + editor inlined,
-56 KB). **Double-click it** to play — no install, no build step, no server. The
-offline game and editor work directly from `file://`; the online features need
-the backend running and the page served over http (see below).
+## Features currently implemented:
+- **Main Menu** - A mostly fully working main menu with all 2.1 levels.
+- **Online Levels** - You can play online levels, and create your own (when servers are working).
+- **Icon Kit** - A working Icon Kit with different colors, glow, and custom icons to import and chose from!
+- **All Gamemodes** - Currently, every Gamemode has been implemented (including Freemode).
+- **Extra Settings** - You can enable and disable things like Noclip or Show Hitboxes from the settings menu, along with other settings, like the level percentage!
 
-To regenerate it after editing source:
+## Existing Features that are Bugged and are Planned on being Improved
+- **Slopes** - Slopes are in game but extremely buggy in most Gamemodes but makes more levels possible than without them.
 
-```bash
-node scripts/make-standalone.mjs
-```
+## Things currently in development:
+- **Level Editor** - We wish to add a fully working level editor, with all of the objects in Geometry Dash to choose from, and more! Currently, the editor is very run down and still needs a big amount of it's features to be added.
+- **All 2.1 Objects and Triggers Working** - In the current state of Web Dashers, you might notice some objects seem to be bugged, such as coloring being incorrect or objects layered in the wrong order. We are getting close with almost all 2.1 objects and levels working properly.
+- **ALL 2.2 Objects and Triggers Working** - We have the textures imported but they are either too small or too large. This isn't a priority but more of a placeholder as of now. Expect over time to see these features slowly be implemented though
 
-The online API URL defaults to `http://localhost:3000`; override it at runtime by
-setting `window.GDR_API_URL` before the game loads (or build with
-`VITE_API_URL` for the npm build).
+## What we hope to see added in the future:
+- **GDPS** - In the future we may move to a GDPS system to become more of our own community but we will also keep Official GD Servers as an option.
 
-### Frontend (development / tests)
+### Come try out the WIP Web Dashers demo at:
+**[web-dashers.github.io](https://web-dashers.github.io/)**
 
-```bash
-npm install
-npm run dev        # start Vite dev server at http://localhost:5173
-npm test           # run unit/integration tests (vitest)
-npm run build      # typecheck + production build into dist/
-npm run preview    # preview the production build
-```
+<sub> Last updated: 12/3/2026
 
-### Backend (no npm)
-
-```bash
-node server/src/index.js             # starts http://localhost:3000 (SQLite at server/gdr.db)
-node server/tests/api.test.mjs       # run the API integration tests
-```
-
-The backend uses only Node built-ins (`http`, `node:sqlite`, `node:crypto`) —
-no install step and zero npm dependencies. Configure it with `PORT` and
-`DB_PATH` environment variables (see `server/.env.example`).
-
-To point the frontend at a non-default backend, build with:
-
-```bash
-VITE_API_URL=https://your-api.example.com npm run build
-```
-
-(The default is `http://localhost:3000` for local development.)
-
-## Controls
-
-- **Space / ↑ / W / tap** — jump / flap / flip gravity (mode-dependent).
-- **Esc / P** — pause.
-- **R** — restart.
-- **Z** — practice-mode checkpoint toggle.
-- In the editor: click to place, drag to pan, scroll to zoom, **✕** to erase,
-  Delete to remove the selected object.
-
-## Project structure
-
-```
-src/
-  engine/       game loop, renderers (WebGL2 + Canvas2D), camera, input
-  physics/      fixed stepper, collision (AABB + swept segment)
-  gameplay/     Player (8 modes), LevelRuntime (collision/triggers/portals)
-  levels/       level model, schema validation, serializer, builtin levels
-  editor/       level editor
-  audio/        Web Audio (generated SFX + synth music)
-  ui/           DOM-based menus/HUD + online screen
-  online/       ApiClient (typed backend client)
-  storage/      localStorage settings + IndexedDB levels
-  debug/        performance monitor
-server/
-  src/          Express + node:sqlite + scrypt backend
-  tests/        API integration tests
-tests/          frontend unit/integration tests
-```
-
-## What's tested
-
-- **Physics** — cube jump height ≈64 units and length ≈136 at 1x, ship thrust,
-  ball gravity flip, wave direction flip.
-- **Runtime** — completes a level when jumping over a spike, dies when it
-  doesn't, converts mode through portals.
-- **Collision/stepper/schema** — AABB + swept tests, fixed-step clamping, JSON
-  round-trip + validation.
-- **Backend** — registration (duplicate username 409), login (wrong password
-  401), logout, session invalidation, the **full specific-user sharing
-  workflow** (private level → denied → share → accept → access → revoke →
-  denied), edit-permission collaboration with version-conflict detection,
-  public vs unlisted listing, friends, comments, notifications.
-
-## Deployment
-
-- **Frontend**: static site — deployable to GitHub Pages or any static host.
-  `standalone.html` is the no-npm, self-contained build (game + menus + editor
-  inlined). Configure the API URL at runtime via `window.GDR_API_URL` (or build
-  with `VITE_API_URL` for the npm build).
-- **Auto-deploy**: `.github/workflows/deploy.yml` publishes `standalone.html` as
-  `index.html` to GitHub Pages on every push to `main` (no npm in CI). To enable
-  it, set the repo's **Settings → Pages → Source = "GitHub Actions"**. After
-  editing source, run `node scripts/make-standalone.mjs`, commit `standalone.html`,
-  and push.
-- **Backend**: a separate Node.js process. Configure via environment variables
-  (see `server/.env.example`). Secrets live only in the server environment.
-- If the backend is unreachable, the online screen reports the error instead of
-  pretending to work.
-
-## Known limitations / next steps
-
-- The WebGL 2 path and UI were verified via typecheck/build and logic tests;
-  visual/console behavior should be confirmed in a real browser.
-- Triggers are currently limited to the core set (portals/orbs/pads/coins);
-  the full modular trigger editor (color/move/alpha/etc.) is a natural next step.
-- The backend uses `node:sqlite` (experimental in Node 24) — swap to a managed
-  PostgreSQL for production, and add rate limiting + CSRF for public hosting.
-- Achievements/quests/shops/leaderboards are stubbed in the architecture but not
-  yet implemented end-to-end.
+---
+> - <sub>Special thanks to all of the people that help the project by contributing, and Please support us by starring the repo, as it helps us out a ton!!<sub>
+> - <sub>Also, please report bugs found to the Discord server or the Issues page on github, just please dont be annoying about it, and don't make bug reports about bugs already being worked on or ones that are already known about.<sub>

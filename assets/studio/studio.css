@@ -1,0 +1,206 @@
+#wd {
+  color-scheme: dark;
+  --accent: #c1fb3d;
+  background: #0c1220;
+  color: #ecf2ff;
+  border: 1px solid #324057;
+  border-radius: 18px;
+  width: min(1240px, 96vw);
+  height: 93dvh;
+  max-width: 98vw;
+  max-height: 98dvh;
+  margin: auto;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+  overflow: hidden;
+}
+#wd::backdrop {
+  background: #030611dc;
+}
+#wd * {
+  box-sizing: border-box;
+}
+#wd[open] {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  grid-template-rows: auto 1fr auto;
+}
+#wd nav {
+  grid-row: 1/4;
+  background: #121d31;
+  padding: 17px 10px;
+  overflow: auto;
+}
+#wd nav img {
+  width: 100%;
+  margin: 4px 0 18px;
+}
+#wd button,
+#wd input,
+#wd select,
+#wd textarea {
+  border: 1px solid #384863;
+  border-radius: 8px;
+  background: #111c30;
+  color: inherit;
+  padding: 8px 12px;
+  font: inherit;
+  max-width: 100%;
+  min-width: 0;
+}
+#wd button {
+  background: #243552;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+#wd button:hover {
+  background: #3b5176;
+}
+#wd button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#wd nav button {
+  display: block;
+  text-align: left;
+  background: none;
+  border: 0;
+  width: 100%;
+  margin: 3px 0;
+  color: #b2c4df;
+}
+#wd nav button:hover,
+#wd nav .active {
+  color: var(--accent);
+  background: #22334b;
+}
+#wd .primary {
+  background: var(--accent);
+  color: #091322;
+  border: 0;
+}
+#wd header,
+#wd footer {
+  padding: 14px 22px;
+  background: #101a2c;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#wd footer {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+  max-height: 90px;
+  overflow: auto;
+}
+#wd main {
+  min-width: 0;
+  overflow: auto;
+  padding: 20px;
+  overscroll-behavior: contain;
+}
+#wd section {
+  border: 1px solid #293954;
+  border-radius: 13px;
+  background: #152137;
+  padding: 16px;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+#wd .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 8px 0;
+}
+#wd .grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr));
+  gap: 12px;
+}
+#wd h2 {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+}
+#wd h3 {
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+#wd p,
+#wd label,
+#wd small {
+  color: #b3c4df;
+  margin: 5px 0;
+  white-space: pre-wrap;
+}
+#wd label {
+  display: grid;
+  font-size: 13px;
+  gap: 4px;
+  flex: 1 1 145px;
+}
+#wd strong {
+  color: var(--accent);
+}
+#wd canvas {
+  width: 100%;
+  height: 260px;
+  background: #0a1326;
+  border-radius: 10px;
+  touch-action: none;
+  cursor: crosshair;
+}
+#wd textarea {
+  width: 100%;
+  font: 14px/1.5 monospace;
+}
+#wd .thumb {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+#wd .swatch {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  border-radius: 5px;
+}
+#wd summary {
+  cursor: pointer;
+  padding: 6px;
+  color: var(--accent);
+}
+#wd .danger {
+  color: #ffada5;
+}
+@media (max-width: 760px) {
+  #wd[open] {
+    grid-template-columns: 100%;
+    grid-template-rows: auto auto 1fr auto;
+  }
+  #wd nav {
+    grid-row: 1;
+    display: flex;
+    padding: 4px;
+    white-space: nowrap;
+  }
+  #wd nav img {
+    display: none;
+  }
+  #wd header,
+  #wd footer,
+  #wd main {
+    padding: 9px;
+  }
+  #wd section {
+    padding: 11px;
+  }
+  #wd canvas {
+    height: 190px;
+  }
+}

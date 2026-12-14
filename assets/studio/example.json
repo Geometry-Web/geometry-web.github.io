@@ -1,0 +1,21 @@
+{
+  "id": "workshop.tiles",
+  "name": "Workshop tiles",
+  "description": "Adds a cyan structural marker and an editor label.",
+  "apiVersion": 1,
+  "gd": "2.209",
+  "author": "WEB DASHERS",
+  "version": "1.0.0",
+  "permissions": ["items", "labels"],
+  "dependencies": [],
+  "labels": { "1913": "Zoom trigger" },
+  "items": [
+    {
+      "id": "workshop:marker",
+      "name": "Cyan marker",
+      "category": "Markers",
+      "color": "#18c7e0",
+      "properties": { "solid": false }
+    }
+  ]
+}
