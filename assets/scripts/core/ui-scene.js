@@ -6660,7 +6660,15 @@ class UIScene extends Phaser.Scene {
     const showError = () => {
       if (!alive()) return;
       stopSpin();
-      this._showServerErrorPopup();
+      const heading = this.add.bitmapText(cellCX, cellCY - 80, "goldFont", "Level unavailable", 38).setOrigin(0.5);
+      const reason = this.add.bitmapText(cellCX, cellCY - 25, "bigFont", "Could not reach the level service.", 28).setOrigin(0.5);
+      const help = this.add.bitmapText(cellCX, cellCY + 10, "bigFont", "Retry or connect your local companion.", 25).setOrigin(0.5);
+      panelGroup.add([heading, reason, help]);
+      WD.gameButton(this, panelGroup, cellCX - 122, cellCY + 88, "Retry", () => {
+        this._closeSpecialLevelPopup(kind);
+        this._buildSpecialLevelPopup(kind);
+      }, 160, 60);
+      WD.gameButton(this, panelGroup, cellCX + 98, cellCY + 88, "Companion", () => WD.geode(this), 230, 60);
     };
 
     const _diffFrames = [
@@ -7311,7 +7319,7 @@ class UIScene extends Phaser.Scene {
     const list = this.children.list;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      if (c.visible && c.depth >= 150) return true;
+      if (c !== this._serverErrorPopup && c.visible && c.depth >= 150) return true;
     }
     return false;
   }
