@@ -688,6 +688,7 @@ class GameScene extends UIScene {
     this._player.setSwingVisible(false);
     this._player.setShipVisible(false);
     this._player.setBallVisible(false);
+    this._reduceMenuMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this._createMenuUI();
     this._spaceWasDown = false;
     this._leftKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT);
@@ -1257,106 +1258,23 @@ class GameScene extends UIScene {
     }
     const _instant = !!this._instantLevelStart;
     this._instantLevelStart = false;
-    const _dismiss = (target, tweenProps, cleanup) => {
-      if (!target) return;
-      if (_instant) {
-        cleanup();
-        return;
-      }
-      this.tweens.killTweensOf(target);
-      this.tweens.add({
-        targets: target,
-        ...tweenProps,
-        onComplete: cleanup
-      });
-    };
-
     this._bestPercent = parseFloat(localStorage.getItem("bestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
     this._practiceBestPercent = parseFloat(localStorage.getItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
 
     this._menuActive = false;
     this._practiceBypassPending = false;
     this._slideIn = true;
-    if (this._menuGlitter) {
-      this._menuGlitter.destroy();
-      this._menuGlitter = null;
-    }
-    if (this._menuNewgroundsBtn) {
-      this._menuNewgroundsBtn.setVisible(false);
-    }
-    if (this._menuSettingsBtn) {
-      this._menuSettingsBtn.setVisible(false);
-    }
-    if (this._menuAchievementsBtn) {
-      this._menuAchievementsBtn.setVisible(false);
-    }
-    if (this._menuStatsBtn) {
-      this._menuStatsBtn.setVisible(false);
-    }
-    _dismiss(this._playBtn, { scale: 0.01, duration: 200, ease: "Quad.In" }, () => {
-      this._playBtn.destroy();
-      this._playBtn = null;
-    });
-
-    if (this._iconBtn) {
-      this._closeIconSelector && this._closeIconSelector(true);
-      _dismiss(this._iconBtn, { scale: 0.01, duration: 200, ease: "Quad.In" }, () => {
-        this._iconBtn.destroy();
-        this._iconBtn = null;
-      });
-    }
-    _dismiss(this._chrSelDecor, { y: screenHeight + 100, alpha: 0, duration: 200, ease: "Quad.In" }, () => {
-      if (this._chrSelDecor) { this._chrSelDecor.destroy(); this._chrSelDecor = null; }
-    });
-    _dismiss(this._lvlEditDecor, { y: screenHeight + 100, alpha: 0, duration: 200, ease: "Quad.In" }, () => {
-      if (this._lvlEditDecor) { this._lvlEditDecor.destroy(); this._lvlEditDecor = null; }
-    });
-
-    if (this._creatorBtn) {
-      this._closeCreatorMenu && this._closeCreatorMenu(true);
-      this._closeSearchMenu && this._closeSearchMenu(true);
-      _dismiss(this._creatorBtn, { scale: 0.01, duration: 200, ease: "Quad.In" }, () => {
-        this._creatorBtn.destroy();
-        this._creatorBtn = null;
-      });
-    }
-    _dismiss(this._robLogo, { y: screenHeight + (this._robLogo ? this._robLogo.displayHeight : 0), duration: 300, ease: "Quad.In" }, () => {
-      this._robLogo.destroy();
-      this._robLogo = null;
-    });
-    _dismiss(this._copyrightText, { y: 680, duration: 300, ease: "Quad.In" }, () => {
-      this._copyrightText.destroy();
-      this._copyrightText = null;
-    });
-    _dismiss(this._menuFsBtn, { y: this._menuFsBtn ? -this._menuFsBtn.height : 0, duration: 300, ease: "Quad.In" }, () => {
-      this._menuFsBtn.destroy();
-      this._menuFsBtn = null;
-    });
-    _dismiss(this._menuInfoBtn, { y: this._menuInfoBtn ? -this._menuInfoBtn.height : 0, duration: 300, ease: "Quad.In" }, () => {
-      this._menuInfoBtn.destroy();
-      this._menuInfoBtn = null;
-    });
+    this._closeIconSelector?.(true);
+    this._closeCreatorMenu?.(true);
+    this._closeSearchMenu?.(true);
     this._closeInfoPopup();
-    _dismiss(this._tryMeImg, { y: this._tryMeImg ? -this._tryMeImg.height : 0, duration: 300, ease: "Quad.In" }, () => {
-      this._tryMeImg.destroy();
-      this._tryMeImg = null;
-    });
-    if (this._downloadBtns) {
-      for (const _0xaa3a95 of this._downloadBtns) {
-        _dismiss(_0xaa3a95, { y: screenHeight + _0xaa3a95.height, duration: 300, ease: "Quad.In" }, () => _0xaa3a95.destroy());
-      }
-      this._downloadBtns = null;
-    }
-    if (this._socialIcons && this._socialIcons.length > 0) {
-      for (const _icon of this._socialIcons) {
-        _dismiss(_icon, { y: screenHeight + 64, duration: 300, ease: "Quad.In" }, () => _icon.destroy());
-      }
-      this._socialIcons = [];
-    }
-    _dismiss(this._logo, { y: this._logo ? -this._logo.displayHeight : 0, duration: 300, ease: "Quad.In" }, () => {
-      this._logo.destroy();
-      this._logo = null;
-    });
+    this._bg.setTileScale(1);
+    const home = this._homeUI;
+    this._homeUI = this._homeName = this._geodeBadge = null;
+    this._logo = this._robLogo = null;
+    this._socialIcons = [];
+    if (_instant) home.destroy();
+    else this.tweens.add({ targets: home, alpha: 0, duration: 200, onComplete: () => home.destroy() });
 
     if (window.isEditor) {
         this._audio.stopMusic();
@@ -2386,7 +2304,7 @@ class GameScene extends UIScene {
       return;
     }
     if (this._menuActive) {
-      const _anyOverlayOpen = this._iconOverlay || this._creatorOverlay || this._searchOverlay ||
+      const _anyOverlayOpen = WD.isOpen() || this._iconOverlay || this._creatorOverlay || this._searchOverlay ||
         this._onlineLevelsOverlay || this._settingsLayerOverlay || this._settingsPopup ||
         this._infoPopup || this._newgroundsPopup || this._newsPopup || this._dailyLevelPopup || this._weeklyLevelPopup || this._eventLevelPopup || this._statsLayerOverlay || this._updateLogPopup;
       if (!_anyOverlayOpen && window.kbIsDown("jump") && !this._spaceWasDown) {
@@ -2438,7 +2356,7 @@ class GameScene extends UIScene {
       this._arrowWasDown = _arrowLeft || _arrowRight;
       this._spaceWasDown = window.kbIsDown("jump");
       const menuDelta = Math.min(deltaTime / 1000 * 60, 2);
-      const menuSpeed = 0.85;
+      const menuSpeed = this._reduceMenuMotion ? 0 : 0.85;
       this._menuCameraX = (this._menuCameraX || 0) + menuDelta * playerSpeed * d * menuSpeed;
       const _0x38afac = this._cameraX;
       this._cameraX = this._menuCameraX;
@@ -2448,14 +2366,7 @@ class GameScene extends UIScene {
       this._cameraXRef._v = this._menuCameraX;
       this._level.stepGroundAnimation(deltaTime / 1000);
       this._level.updateGroundTiles(this._cameraY);
-      if (this._menuRainbowTime === undefined) this._menuRainbowTime = 0;
-      this._menuRainbowTime += deltaTime / 1000;
-      const _rainbowHue = (this._menuRainbowTime * 15) % 360;
-      const _rainbowHex = Phaser.Display.Color.HSVToRGB(_rainbowHue / 360, 0.85, 1.0).color;
-      const _groundHex = Phaser.Display.Color.HSVToRGB(_rainbowHue / 360, 0.85, 1.0).color;
-      this._bg.setTint(_rainbowHex);
-      this._level.setGroundColor(_groundHex);
-      this._level.setGround2Color?.(_groundHex);
+      this._bg.tilePositionY += 80;
       return;
     }
     if (this._slideIn) {

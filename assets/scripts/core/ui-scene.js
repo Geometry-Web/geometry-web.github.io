@@ -122,113 +122,7 @@ class UIScene extends Phaser.Scene {
  });
  }
   _createMenuUI() {
-    this._logo = this.add.image(0, 100, "geometryDashLogo").setScrollFactor(0).setDepth(30);
-    this._robLogo = this.add.image(110, 585, "robTopLogo").setScrollFactor(0).setDepth(30).setInteractive();
-    const robScale = 178 / this._robLogo.width;
-    this._robLogo.setScale(robScale);
-    this._makeBouncyButton(this._robLogo, robScale, () => {
-      window.open("https://geometrydash.com", "_blank", "noopener");
-    }, () => this._menuActive);
-    const socialLinks = [
-      ["gj_twIcon_001.png", "https://x.com/rohanis0000gd"],
-      ["gj_ytIcon_001.png", "https://www.youtube.com/@rohanis0000gd"],
-      ["gj_tiktokIcon_001.png", "https://www.tiktok.com/@rohanis00000"],
-      ["gj_githubIcon_001.png", GEOMETRY_WEB_REPO]
-    ];
-    this._socialIcons = socialLinks.map(([frame, url]) => {
-      const icon = this.add.image(0, 0, "GJ_GameSheet03", frame)
-        .setScrollFactor(0).setDepth(30).setScale(0.75).setInteractive();
-      this._makeBouncyButton(icon, 0.75, () => window.open(url, "_blank", "noopener"), () => this._menuActive);
-      return icon;
-    });
-
-    this._copyrightText = this.add.text(0, 630, "© 2026 RobTop Games · geometrydash.com", {
-      fontSize: "14px",
-      color: "#ffffff",
-      fontFamily: "Arial"
-    }).setOrigin(1, 1).setScrollFactor(0).setDepth(30).setAlpha(0.3);
-    this._tryMeImg = this.add.image(0, 173, "GJ_MenuBeta").setScrollFactor(0).setDepth(30).setScale(0.75);
-    this._downloadBtns = [];
-    const _0x4fc67f = [
-    {
-      key: "GJ_newsBtn_001",
-      url: "https://pinkdev.d13qic2f6zga3.amplifyapp.com"
-    }];
-    for (let _0xfeaf5c = 0; _0xfeaf5c < _0x4fc67f.length; _0xfeaf5c++) {
-      const _0x1ce2a6 = _0x4fc67f[_0xfeaf5c];
-      const _0x6bf69f = 1 / 1.5;
-      const _0x1d293f = this.add.image(0, 0, "GJ_GameSheet04", _0x1ce2a6.key + ".png").setScrollFactor(0).setDepth(30).setScale(1).setInteractive();
-      this._makeBouncyButton(_0x1d293f, 1, () => this._buildNewsPopup(), () => this._menuActive && !this._newsPopup);
-      this._downloadBtns.push(_0x1d293f);
-    }
-    const _0x28fa5b = this.scale.isFullscreen;
-this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFullscreenOff_001.png" : "toggleFullscreenOn_001.png").setScrollFactor(0).setDepth(30).setScale(0.64).setAlpha(0.8).setTint(Phaser.Display.Color.GetColor(255, 255, 255)).setInteractive();
-    this._expandHitArea(this._menuFsBtn, 1.5);
-    this._makeBouncyButton(this._menuFsBtn, 0.64, () => {
-      const _0x26b7c = !this.scale.isFullscreen;
-      this._menuFsBtn.setTexture("GJ_WebSheet", _0x26b7c ? "toggleFullscreenOff_001.png" : "toggleFullscreenOn_001.png");
-      this._expandHitArea(this._menuFsBtn, 1.5);
-      this._toggleFullscreen();
-    }, () => this._menuActive);
-    this._menuInfoBtn = this.add.image(screenWidth + 20, 35, "GJ_GameSheet03", "communityCreditsBtn_001.png").setScrollFactor(0).setDepth(30).setScale(0.73).setTint(Phaser.Display.Color.GetColor(255, 255, 255)).setInteractive();
-    this._expandHitArea(this._menuInfoBtn, 1.5);
-    this._makeBouncyButton(this._menuInfoBtn, 0.73, () => {
-      this._buildInfoPopup();
-    }, () => this._menuActive && !this._infoPopup);
-    this._menuSettingsBtn = this.add.image(centerX + 92, screenHeight - 90, "GJ_GameSheet03", "GJ_optionsBtn_001.png").setScrollFactor(0).setDepth(30).setInteractive();
-    this._expandHitArea(this._menuSettingsBtn, 1);
-    this._makeBouncyButton(this._menuSettingsBtn, 1, () => {
-      this._showSettingsScreen();
-    }, () => this._menuActive && !this._settingsPopup);
-    this._menuStatsBtn = this.add.image(centerX + 202, screenHeight - 90, "GJ_GameSheet03", "GJ_statsBtn_001.png").setScrollFactor(0).setDepth(30).setInteractive();
-    this._expandHitArea(this._menuStatsBtn, 1);
-    this._makeBouncyButton(this._menuStatsBtn, 1, () => {
-      this._showStatsScreen();
-    }, () => this._menuActive);
-    this._menuAchievementsBtn = this.add.image(centerX - 19, screenHeight - 90, "GJ_GameSheet03", "GJ_achBtn_001.png").setScrollFactor(0).setDepth(30).setInteractive();
-    this._applyLockedGray(this._menuAchievementsBtn);
-    this._expandHitArea(this._menuAchievementsBtn, 1);
-    this._makeBouncyButton(this._menuAchievementsBtn, 1, () => {
-    }, () => this._menuActive);
-    this._menuNewgroundsBtn = this.add.image(centerX + 312, screenHeight - 90, "GJ_GameSheet03", "GJ_ngBtn_001.png").setScrollFactor(0).setDepth(30).setInteractive();
-    this._expandHitArea(this._menuNewgroundsBtn, 1);
-    this._makeBouncyButton(this._menuNewgroundsBtn, 1, () => {
-      this._buildNewgroundsPopup();
-    }, () => this._menuActive && !this._newgroundsPopup);
-    this._menuGlitter = this.add.particles(0, 0, "GJ_WebSheet", {
-      frame: "square.png",
-      speed: 0,
-      scale: {
-        start: 0.5,
-        end: 0
-      },
-      alpha: {
-        start: 0.6,
-        end: 0.2
-      },
-      lifespan: {
-        min: 1000,
-        max: 2000
-      },
-      frequency: 35,
-      blendMode: S,
-      tint: 20670,
-      x: {
-        min: -130,
-        max: 130
-      },
-      y: {
-        min: -100,
-        max: 100
-      }
-    }).setScrollFactor(0).setDepth(29);
-    this._playBtn = this.add.image(0, 0, "GJ_GameSheet04", "GJ_playBtn_001.png").setScrollFactor(0).setDepth(30).setInteractive();
-    this._playBtnPressed = false;
-    this._makeBouncyButton(this._playBtn, 1, () => {
-      this._openLevelSelect();
-    }, () => this._menuActive && !this._playBtnPressed && !this._levelSelectOverlay);
-
-    this._creatorBtn = this.add.image(0, 0, "GJ_GameSheet04", "GJ_creatorBtn_001.png").setScrollFactor(0).setDepth(30).setInteractive().setScale(1);
+    WD.createHome(this, GEOMETRY_WEB_REPO);
     this._creatorOverlay = null;
     this._creatorOverlayObjects = null;
 
@@ -2270,16 +2164,6 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         if (onComplete) onComplete();
       });
     };
-    this._makeBouncyButton(this._creatorBtn, 1, () => {
-      this._openCreatorMenu();
-    }, () => this._menuActive && !this._levelSelectOverlay);
-
-    this._iconBtn = this.add.image(0, 0, "GJ_GameSheet03", "GJ_garageBtn_001.png").setScrollFactor(0).setDepth(30).setInteractive().setScale(1);
-    this._iconBtnSelected = false;
-    this._makeBouncyButton(this._iconBtn, 1, () => {
-      this._openIconSelector();
-    }, () => this._menuActive && !this._levelSelectOverlay);
-
     this._iconOverlay = null;
     const _iconCounts = Object.assign(
       { icon: 485, ship: 169, ball: 119, wave: 96, ufo: 149, robot: 68, spider: 69, swing: 43 },
@@ -3733,22 +3617,6 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       if (silent) { destroy(); return; }
       this._fadeMenuOut(destroy);
     };
-    this._positionMenuItems();
-
-    if (this._iconBtn) {
-  this._iconBtn.x = (screenWidth / 2) - this._playBtn.width / 2 - 50 - (this._iconBtn.width * this._iconBtn.scaleX) / 2;
-  this.tweens.killTweensOf(this._iconBtn, "y");
-  this._iconBtn.y = 320;
-  if (this._chrSelDecor) this._chrSelDecor.destroy();
-  this._chrSelDecor = this.add.image(this._iconBtn.x - 110, this._iconBtn.y - (this._iconBtn.height * this._iconBtn.scaleY) / 2 + 160, "GJ_GameSheet03", "GJ_chrSel_001.png").setScrollFactor(0).setDepth(31);
-}
-    if (this._creatorBtn) {
-  this._creatorBtn.x = (screenWidth / 2) + this._playBtn.width / 2 + 50 + (this._creatorBtn.width * this._creatorBtn.scaleX) / 2;
-  this.tweens.killTweensOf(this._creatorBtn, "y");
-  this._creatorBtn.y = 320;
-  if (this._lvlEditDecor) this._lvlEditDecor.destroy();
-  this._lvlEditDecor = this.add.image(this._creatorBtn.x + 110, this._creatorBtn.y - (this._creatorBtn.height * this._creatorBtn.scaleY) / 2 + 160, "GJ_GameSheet03", "GJ_lvlEdit_001.png").setScrollFactor(0).setDepth(31);
-}
   }
   _createHUDElements() {
     this._percentageLabel = this.add.bitmapText(screenWidth / 2, 20, "bigFont", "0%", 32).setOrigin(0.5, 0.5);
@@ -6880,8 +6748,12 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         this._makeBouncyButton(playBtn, 0.75, () => {
           window._selectedLevelData = lvl;
           this._closeSpecialLevelPopup(kind);
-          this._closeCreatorMenu(true);
-          this._openPlayMenu(() => { this._openCreatorMenu(); this._buildSpecialLevelPopup(kind); });
+          const fromCreator = !!this._creatorOverlay;
+          if (fromCreator) this._closeCreatorMenu(true);
+          this._openPlayMenu(() => {
+            if (fromCreator) this._openCreatorMenu();
+            this._buildSpecialLevelPopup(kind);
+          });
         });
       }
       const crownFrame = pickFrame("GJ_GameSheet04", S.crownFrames);
@@ -7426,57 +7298,6 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
     container.add(nineSlice);
     return container;
-  }
-  _positionMenuItems() {
-    const _0x1e5db8 = screenWidth / 2;
-    if (this._logo) {
-      this._logo.x = _0x1e5db8;
-      this._logo.setScale(Math.min(990, screenWidth * 0.86) / this._logo.width);
-    }
-    if (this._menuInfoBtn) {
-      this._menuInfoBtn.x = screenWidth - 30 - 3;
-    }
-    if (this._copyrightText) {
-      this._copyrightText.x = 288;
-    }
-    if (this._tryMeImg) {
-      this._tryMeImg.x = _0x1e5db8 + 260;
-    }
-    if (this._menuGlitter) {
-      this._menuGlitter.x = _0x1e5db8;
-      this._menuGlitter.y = 320;
-    }
-    if (this._playBtn) {
-      this._playBtn.x = _0x1e5db8;
-      this.tweens.killTweensOf(this._playBtn, "y");
-      this._playBtn.y = 320;
-    }
-    if (this._downloadBtns) {
-      const _0x285ef7 = screenWidth - 105;
-      const _0x4a8263 = 550;
-      const _0x23d03e = 100;
-      for (let _0x1bdfae = 0; _0x1bdfae < this._downloadBtns.length; _0x1bdfae++) {
-        const yOffset = _0x1bdfae === 1 ? -_0x23d03e : 0;
-        this._downloadBtns[_0x1bdfae].setPosition(_0x285ef7, _0x4a8263 + yOffset);
-      }
-    }
-    if (this._iconBtn) {
-      this._iconBtn.x = (screenWidth / 2) - this._playBtn.width / 2 - 100 - (this._iconBtn.width * this._iconBtn.scaleX) / 2;
-      this.tweens.killTweensOf(this._iconBtn, "y");
-      this._iconBtn.y = 320;
-    }
-    if (this._creatorBtn) {
-      this._creatorBtn.x = (screenWidth / 2) + this._playBtn.width / 2 + 100 + (this._creatorBtn.width * this._creatorBtn.scaleX) / 2;
-      this.tweens.killTweensOf(this._creatorBtn, "y");
-      this._creatorBtn.y = 320;
-    }
-    if (this._robLogo) {
-      this._robLogo.x = 110;
-      this._robLogo.y = 585;
-    }
-    if (this._socialIcons && this._socialIcons.length > 0) {
-      this._socialIcons.forEach((icon, i) => icon.setPosition(65 + i * 52, 525));
-    }
   }
   _positionAttemptsLabel() {
     let _0xdbdd91 = this._cameraX + screenWidth / 2;

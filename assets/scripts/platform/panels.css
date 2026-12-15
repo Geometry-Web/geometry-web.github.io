@@ -71,6 +71,33 @@
 .gj-sheet details > * + * {
   margin-top: 10px;
 }
+.gj-sheet .milestone {
+  display: grid;
+  align-items: center;
+  gap: 3px 14px;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'title count' 'task task' 'bar bar';
+}
+.gj-sheet .milestone b {
+  color: #ffdf49;
+}
+.gj-sheet .milestone strong {
+  grid-area: count;
+}
+.gj-sheet .milestone span {
+  grid-area: task;
+}
+.gj-sheet .milestone progress {
+  grid-area: bar;
+  accent-color: var(--green);
+  width: 100%;
+}
+@media (min-width: 600px) {
+  .gj-sheet .milestone {
+    grid-template-areas: 'title bar count' 'task bar count';
+    grid-template-columns: 1.3fr 1fr 90px;
+  }
+}
 .gj-sheet button {
   cursor: pointer;
   font:

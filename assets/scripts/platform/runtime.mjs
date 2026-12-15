@@ -1,5 +1,5 @@
 import { codec } from './format.mjs'
-import { sheet, el, input, button, readLocal, storeLocal } from './controls.mjs'
+import { sheet, el, input, button, readLocal, storeLocal, row } from './controls.mjs'
 import { status, profile, publicData } from './levels.mjs'
 
 const derived = {
@@ -189,9 +189,26 @@ export function graphics(scene) {
     fx.textContent = window.enableParticles ? 'Particles on' : 'Particles off'
   })
 }
+export const displayName = () => readLocal('wd.displayName', 'Player')
+
 export function account(scene, value = '', lookupNow = false) {
   const p = sheet(scene, 'Account')
   el(p.inner, 'h3', 'WEB DASHERS • Local player')
+  const identity = row(p.inner)
+  const nickname = input(identity, 'Menu name', displayName())
+  nickname.maxLength = 20
+  button(identity, 'Save name', () => {
+    const name = nickname.value.trim()
+    const glyphs = scene.cache.bitmapFont.get('goldFont').data.chars
+    if (!name || [...name].some((c) => !glyphs[c.codePointAt(0)]))
+      throw Error('Enter a name using letters or numbers supported by the menu font.')
+    storeLocal('wd.displayName', name)
+    if (scene._homeName?.active) {
+      scene._homeName.setScale(1).setText(name)
+      scene._fitBitmapText(scene._homeName, 155)
+    }
+    p.status.textContent = 'Menu name saved on this device.'
+  })
   el(
     p.inner,
     'p',

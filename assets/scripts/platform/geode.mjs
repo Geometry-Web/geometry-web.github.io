@@ -73,6 +73,11 @@ function settings(box, m) {
 }
 export function geode(scene) {
   const p = sheet(scene, 'Geode mods')
+  if (!readLocal('wd.geodeIntroSeen', false)) {
+    el(p.inner, 'p', 'Connect to the local companion to read installed mods, or use Import to select a mod file.')
+    storeLocal('wd.geodeIntroSeen', true)
+    scene._geodeBadge?.setVisible(false)
+  }
   const bar = row(p.inner)
   const connect = button(bar, 'Connect', async () => {
     storeLocal('wd.connect', true)

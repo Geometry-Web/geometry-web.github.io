@@ -66,12 +66,32 @@ test('Integrated Phaser workflows', async () => {
       })),
       {
         logos: ['geometryDashLogo', 'robTopLogo'],
-        links: ['gj_twIcon_001.png', 'gj_ytIcon_001.png', 'gj_tiktokIcon_001.png', 'gj_githubIcon_001.png'],
+        links: ['gj_fbIcon_001.png', 'gj_twIcon_001.png', 'gj_ytIcon_001.png', 'gj_twitchIcon_001.png', 'gj_githubIcon_001.png'],
         notice: false,
       },
     )
     await snap('home')
-    await p.evaluate(() => _gameScene._showSettingsScreen())
+    await tap('Profile')
+    await p.getByLabel('Menu name').fill('TestPlayer')
+    await click('Save name')
+    assert.equal(await p.evaluate(() => _gameScene._homeName.text), 'TestPlayer')
+    await click('Close')
+    await tap('Achievements')
+    await p.getByText(/unlocked on this device/).waitFor()
+    assert.equal(await p.getByRole('progressbar').count(), 6)
+    await click('Close')
+    assert.equal(await p.evaluate(() => _gameScene._geodeBadge.visible), true)
+    await tap('Mods')
+    await p.getByText(/Connect to the local companion/).waitFor()
+    await click('Close')
+    assert.equal(await p.evaluate(() => _gameScene._geodeBadge.visible), false)
+    await tap('Exit')
+    await click('Resume')
+    await tap('Daily')
+    await p.waitForFunction(() => !!_gameScene._dailyLevelPopup)
+    await p.keyboard.press('Escape')
+    await p.waitForFunction(() => !_gameScene._dailyLevelPopup)
+    await tap('Settings')
     await p.waitForTimeout(800)
     await snap('settings')
     await tap('Geode')
@@ -103,6 +123,7 @@ test('Integrated Phaser workflows', async () => {
     await click('Close')
     await tap('Account')
     await p.getByText(/Geometry Dash • Disconnected/).waitFor()
+    assert.equal(await p.getByLabel('Menu name').inputValue(), 'TestPlayer')
     if (process.env.LIVE_GD) {
       await p.getByLabel('Public GD account ID').fill('173831')
       await click('Look up public profile')

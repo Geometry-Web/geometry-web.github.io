@@ -2,11 +2,13 @@ import { description } from './format.mjs'
 import { gameButton, run, isOpen, problem } from './controls.mjs'
 import * as projects from './projects.mjs'
 import * as items from './items.mjs'
-import { adapter, geode } from './geode.mjs'
-import * as runtime from './runtime.mjs'
+import { adapter, geode } from './geode.mjs?v=2'
+import * as runtime from './runtime.mjs?v=2'
 import * as services from './levels.mjs'
+import { createHome } from './home.mjs'
 
 window.WD = Object.freeze({
+  createHome,
   description,
   ...runtime,
   ...projects,
