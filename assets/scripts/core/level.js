@@ -1,3 +1,5 @@
+  const sawObjectIds = new Set([183, 184, 185, 186, 187, 188, 397, 398, 399, 678, 679, 680, 740, 741, 742, 1619, 1620, 1708, 1709, 1710, 1734, 1735, 1736, 85, 86, 87, 97, 137, 138, 139, 154, 155, 156, 180, 181, 182, 1019, 1020, 1021, 1058, 1059, 1060, 1061, 1752, 396, 395, 222, 223, 224, 997, 998, 999, 1000, 1055, 1056, 1057, 394, 375, 376, 377, 378, 677, 676, 675]);
+  const fastSawObjectIds = new Set([186, 187, 188, 89, 88, 98, 183, 185, 184, 397, 398, 399, 678, 679, 680, 740, 741, 742, 1619, 1620, 1705, 1706, 1707, 1708, 1709, 1710, 1734, 1735, 1736]);
 class Collider {
   constructor(objType, xPos, yPos, width, height, rotation = 0) {
     this.type = objType;
@@ -120,7 +122,8 @@ function parseObject(objectString) {
     let value = objectParts[index + 1];
     objectData[key] = value;
   }
-  let objectId = parseInt(objectData[1] || "0", 10);
+  const key = objectData[1] || "0";
+  const objectId = key.includes(":") ? (WD.itemId(key) || key) : parseInt(key,10);
   const readScale = (raw) => {
     const value = parseFloat(raw);
     return Number.isFinite(value) && value !== 0 ? value : null;
@@ -187,6 +190,7 @@ function parseObject(objectString) {
       dualMode: parseInt(objectData['kA8'] ?? '0', 10),
       mirrored: parseInt(objectData['kA28'] ?? '0', 10),
       flipGravity: '1' === (objectData['kA11'] ?? '0'),
+      _wdRow: window.isEditor ? objectString : null,
       _raw: objectData
     };
   }
@@ -222,6 +226,7 @@ function parseLevel(levelString) {
     }
     let object = parseObject(stringParts[id]);
     if (object) {
+      if (window.isEditor) object._wdPosition = id - 1;
       objects.push(object);
     }
   }
@@ -1240,6 +1245,7 @@ window.LevelObject = class LevelObject {
         const exitY = parseFloat(exitObj.y ?? exitObj._raw?.[3] ?? exitObj._raw?.["3"] ?? enterY) || enterY;
         const yOffset = exitY - enterY;
         enterObj._raw = enterObj._raw || {};
+        if (window.isEditor) enterObj._wdExitOffset = String(yOffset);
         enterObj._raw[54] = String(yOffset);
         enterObj._raw["54"] = String(yOffset);
       }
@@ -1304,6 +1310,9 @@ window.LevelObject = class LevelObject {
 
   resetTimeWarpTriggers() {
     this._timeWarp = 1;
+    this._zoomStep = null;
+    if(this._wdZoomed)this._scene.cameras.main.setZoom(1);
+    this._wdZoomed=false;
     this._timeWarpTriggerIdx = 0;
     this._timeWarpTouchActivated = new Set();
     this._dashTouchIndex = null;
@@ -1312,8 +1321,25 @@ window.LevelObject = class LevelObject {
 
   _executeTimeWarpTrigger(trig) {
     if (!this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    if(trig.zoom){
+      const target=Phaser.Math.Clamp(Number(trig.raw[371]) || 1,0.25,4);
+      const seconds=Phaser.Math.Clamp(Number(trig.raw[10]) || 0,0,60);
+      this._wdZoomed=true;
+      this._zoomStep={start:this._scene.cameras.main.zoom,target,seconds,elapsed:0};
+      this.stepCameraZoom(0);
+      return;
+    }
     const value = Number(trig.raw?.[120] ?? 1);
     if (Number.isFinite(value)) this._timeWarp = Math.max(0.1, Math.min(2, value));
+  }
+
+  stepCameraZoom(dt){
+    const z=this._zoomStep;
+    if(!z)return;
+    z.elapsed+=dt;
+    const fraction=z.seconds?Math.min(1,z.elapsed/z.seconds):1;
+    this._scene.cameras.main.setZoom(z.start+(z.target-z.start)*fraction);
+    if(fraction===1)this._zoomStep=null;
   }
 
   checkTimeWarpTriggers(playerX, playerY = null, secondaryY = null) {
@@ -1338,12 +1364,15 @@ window.LevelObject = class LevelObject {
   }
 
   saveTimeWarpState() {
-    return { value: this._timeWarp, index: this._timeWarpTriggerIdx, touched: [...this._timeWarpTouchActivated] };
+    return { zoom:this._scene.cameras.main.zoom, zoomStep:this._zoomStep && {...this._zoomStep}, value: this._timeWarp, index: this._timeWarpTriggerIdx, touched: [...this._timeWarpTouchActivated] };
   }
 
   restoreTimeWarpState(saved, playerX) {
     if (!saved) { this.checkTimeWarpTriggers(playerX); return; }
     this._timeWarp = saved.value;
+    this._zoomStep=saved.zoomStep && {...saved.zoomStep};
+    this._wdZoomed=!!this._zoomStep||saved.zoom!==1;
+    this._scene.cameras.main.setZoom(saved.zoom||1);
     this._timeWarpTriggerIdx = saved.index;
     this._timeWarpTouchActivated = new Set(saved.touched);
   }
@@ -1444,10 +1473,14 @@ window.LevelObject = class LevelObject {
     this.flushGroupTransformBatch();
   }
   loadLevel(levelData) {
+    for (const _ of this._loadSteps(levelData)) { /* synchronous small levels */ }
+  }
+  *_loadSteps(levelData, prepared) {
     let {
       objects: levelObjects,
       settings: settingslist
-    } = parseLevel(levelData);
+    } = prepared || parseLevel(levelData);
+    const source = levelObjects;
     levelObjects = this._normalizeTeleportPortals(levelObjects);
     let secretCoinCount = 0;
     let userCoinCount = 0;
@@ -1474,11 +1507,17 @@ window.LevelObject = class LevelObject {
     this._userCoinRunCollected.clear();
     this._userCoinCompleted = window.isEditor ? new Set() : this._loadUserCoinProgress();
     this._userCoinSlotCount = 0;
+    this._wdPreserved=[];
+    if(window.isEditor && source.length!==levelObjects.length){
+      const kept=new Set(levelObjects);
+      this._wdPreserved=source.filter(o=>!kept.has(o)&&o._wdRow).map(o=>[o._wdPosition,o._wdRow]);
+    }
     this._sourceLevelObjects = levelObjects;
     this._setUpSettings(settingslist);
     this._flatDepth = !window.enableLDM && !window.isEditor;
     this._channelBlendingInitial = { ...(this._channelBlending || {}) };
-    this._spawnLevelObjects(levelObjects);
+    window.levelObjects = levelObjects;
+    yield* this._spawnLevelObjects(levelObjects);
     this.checkToggleTriggers?.(0);
     this.checkPickupTriggers?.(0);
     this.checkCountTriggers?.(0);
@@ -2780,19 +2819,20 @@ window.LevelObject = class LevelObject {
     if (levelObj._raw) delete levelObj._raw._eeObjectId;
     const triggerBase = this._makeTriggerBase(levelObj, linkedObjectId);
 
-    if (Number(levelObj.id) === 1935) {
-      this._timeWarpTriggers.push({ ...triggerBase, x: levelObj.x * 2, y: levelObj.y * 2,
+    const triggerId=objectDef.wdTrigger || levelObj.id;
+    if (Number(triggerId) === 1935 || Number(triggerId) === 1913) {
+      this._timeWarpTriggers.push({ ...triggerBase, zoom: Number(triggerId)===1913, x: levelObj.x * 2, y: levelObj.y * 2,
         touchTriggered: String(levelObj._raw?.[11]) === "1", raw: levelObj._raw || {} });
     }
 
-    if (levelObj.id === 29 || levelObj.id === 30) {
+    if (triggerId === 29 || triggerId === 30) {
       this._colorTriggers.push({
         ...triggerBase,
         x: levelObj.x * 2,
         y: levelObj.y * 2,
         uid: linkedObjectId,
         touchTriggered: String(levelObj._raw?.[11] ?? levelObj._raw?.["11"] ?? "0") === "1",
-        index: levelObj.id === 29 ? 1000 : 1001,
+        index: triggerId === 29 ? 1000 : 1001,
         color: {
           r: parseInt(levelObj._raw[7] ?? 255, 10),
           g: parseInt(levelObj._raw[8] ?? 255, 10),
@@ -2811,7 +2851,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 901) {
+    if (triggerId === 901) {
       const _raw = levelObj._raw;
       this._moveTriggers.push({
         ...triggerBase,
@@ -2831,7 +2871,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1007) {
+    if (triggerId === 1007) {
       const _raw = levelObj._raw;
       this._alphaTriggers.push({
         ...triggerBase,
@@ -2843,9 +2883,9 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (LEGACY_COLOR_TRIGGER_CHANNELS[levelObj.id] !== undefined) {
+    if (LEGACY_COLOR_TRIGGER_CHANNELS[triggerId] !== undefined) {
       const _raw = levelObj._raw;
-      const targetChannel = parseInt(_raw[23] ?? LEGACY_COLOR_TRIGGER_CHANNELS[levelObj.id], 10) || LEGACY_COLOR_TRIGGER_CHANNELS[levelObj.id];
+      const targetChannel = parseInt(_raw[23] ?? LEGACY_COLOR_TRIGGER_CHANNELS[triggerId], 10) || LEGACY_COLOR_TRIGGER_CHANNELS[triggerId];
       const copySource = parseInt(_raw[50] ?? 0, 10);
       if (targetChannel > 0) {
         this._colorTriggers.push({
@@ -2869,7 +2909,7 @@ window.LevelObject = class LevelObject {
       }
     }
 
-    if (levelObj.id === 1346) {
+    if (triggerId === 1346) {
       const _raw = levelObj._raw;
       const rotateGroups = this._parseRotateTriggerGroups(_raw);
       this._rotateTriggers.push({
@@ -2886,7 +2926,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1006) {
+    if (triggerId === 1006) {
       const _raw = levelObj._raw;
       const targetType = parseInt(_raw[52] ?? 0, 10);
       this._pulseTriggers.push({
@@ -2908,7 +2948,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1268) {
+    if (triggerId === 1268) {
       const _raw = levelObj._raw;
       this._spawnTriggers.push({
         ...triggerBase,
@@ -2921,7 +2961,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1616) {
+    if (triggerId === 1616) {
       const _raw = levelObj._raw;
       this._stopTriggers.push({
         ...triggerBase,
@@ -2932,7 +2972,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1814) {
+    if (triggerId === 1814) {
       const _raw = levelObj._raw;
       this._followPlayerYTriggers.push({
         ...triggerBase,
@@ -2948,7 +2988,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1347) {
+    if (triggerId === 1347) {
       const _raw = levelObj._raw;
       this._followTriggers.push({
         ...triggerBase,
@@ -2963,7 +3003,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1816) {
+    if (triggerId === 1816) {
       const _raw = levelObj._raw;
       const blockScale = Number(levelObj.scale) || 1;
       this._collisionBlocks.push({
@@ -2976,7 +3016,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1815) {
+    if (triggerId === 1815) {
       const _raw = levelObj._raw;
       this._collisionTriggers.push({
         ...triggerBase,
@@ -2991,7 +3031,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1049) {
+    if (triggerId === 1049) {
       const _raw = levelObj._raw;
       this._toggleTriggers.push({
         ...triggerBase,
@@ -3003,7 +3043,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1520) {
+    if (triggerId === 1520) {
       const _raw = levelObj._raw;
       const shakeStrength = Math.max(0, Math.min(SHAKE_MAX_STRENGTH, parseFloat(_raw[75] ?? 0)));
       this._shakeTriggers.push({
@@ -3017,18 +3057,18 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1612 || levelObj.id === 1613) {
+    if (triggerId === 1612 || triggerId === 1613) {
       const _raw = levelObj._raw;
       this._playerVisTriggers.push({
         ...triggerBase,
         x: levelObj.x * 2,
         y: levelObj.y * 2,
         touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
-        hide: levelObj.id === 1612
+        hide: triggerId === 1612
       });
     }
 
-    if (levelObj.id === 1585) {
+    if (triggerId === 1585) {
       const _raw = levelObj._raw;
       this._animationTriggers.push({
         ...triggerBase,
@@ -3040,7 +3080,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1812) {
+    if (triggerId === 1812) {
       const _raw = levelObj._raw;
       this._onDeathTriggers.push({
         ...triggerBase,
@@ -3052,7 +3092,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1595) {
+    if (triggerId === 1595) {
       const _raw = levelObj._raw;
       this._touchTriggers.push({
         ...triggerBase,
@@ -3068,7 +3108,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1817 && (levelObj._raw?.[80] !== undefined || levelObj._raw?.["80"] !== undefined)) {
+    if (triggerId === 1817 && (levelObj._raw?.[80] !== undefined || levelObj._raw?.["80"] !== undefined)) {
       const _raw = levelObj._raw;
       this._pickupTriggers.push({
         ...triggerBase,
@@ -3080,7 +3120,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1611) {
+    if (triggerId === 1611) {
       const _raw = levelObj._raw;
       this._countTriggers.push({
         ...triggerBase,
@@ -3095,7 +3135,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (levelObj.id === 1811) {
+    if (triggerId === 1811) {
       const _raw = levelObj._raw;
       this._instantCountTriggers.push({
         ...triggerBase,
@@ -3110,7 +3150,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if ([31, 34].includes(levelObj.id)) {
+    if ([31, 34].includes(triggerId)) {
       this._startPositions.push({
         x: 2 * levelObj.x,
         y: 2 * levelObj.y,
@@ -3160,8 +3200,8 @@ window.LevelObject = class LevelObject {
   if (invisibleBlockEntry) this._invisibleBlockEntries.push(invisibleBlockEntry);
   const secretCoinSlot = objectId === SECRET_COIN_OBJECT_ID ? this._secretCoinSlotCount++ : null;
   const userCoinSlot = objectId === USER_COIN_OBJECT_ID ? this._userCoinSlotCount++ : null;
-  const sawObjectIds = new Set([183, 184, 185, 186, 187, 188, 397, 398, 399, 678, 679, 680, 740, 741, 742, 1619, 1620, 1708, 1709, 1710, 1734, 1735, 1736, 85, 86, 87, 97, 137, 138, 139, 154, 155, 156, 180, 181, 182, 1019, 1020, 1021, 1058, 1059, 1060, 1061, 1752, 396, 395, 222, 223, 224, 997, 998, 999, 1000, 1055, 1056, 1057, 394, 375, 376, 377, 378, 677, 676, 675]);
-  const fastSawObjectIds = new Set([186, 187, 188, 89, 88, 98, 183, 185, 184, 397, 398, 399, 678, 679, 680, 740, 741, 742, 1619, 1620, 1705, 1706, 1707, 1708, 1709, 1710, 1734, 1735, 1736]);
+
+
   const isSawObjectId = sawObjectIds.has(objectId);
   const isFastSawObjectId = fastSawObjectIds.has(objectId);
 
@@ -4189,14 +4229,16 @@ window.LevelObject = class LevelObject {
   return objectDef;
 }
 
-  _spawnLevelObjects(_0x35f1ae) {
+  *_spawnLevelObjects(_0x35f1ae) {
     const unknownObjectIds = new Set();
     this._invisibleBlockEntries.length = 0;
     this._activeInvisibleBlocks.clear();
     this._lastObjectX = 0;
     this._nextObjectId = 0;
 
+    let position=0;
     for (const levelObj of _0x35f1ae) {
+      if(++position%96===0)yield position;
       const objectDef = this._spawnObject(levelObj);
       if (!objectDef) {
         unknownObjectIds.add(levelObj.id);
@@ -4204,9 +4246,7 @@ window.LevelObject = class LevelObject {
     }
     this._invisibleBlockEntries.sort((a, b) => a.x - b.x);
 
-    unknownObjectIds.size;
-    if (unknownObjectIds.size > 0) {
-    }
+    this.unrecognizedIds=[...unknownObjectIds];
 
     const colTypeCounts = {};
     for (const obj of this.objects) {

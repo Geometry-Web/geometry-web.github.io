@@ -1,4 +1,4 @@
-importScripts('../scripts/libs/pako.min.js')
+importScripts('../libs/pako.min.js')
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const limit = 32 * 1024 * 1024
 function decode(s) {
@@ -42,7 +42,11 @@ function parse(data) {
   if (header && !/^k\w+,/.test(header)) throw Error('Unrecognized level header')
   const unknown = new Set(),
     ids = new Set()
-  const known = new Set('1 2 3 4 5 6 10 20 21 22 24 25 32 51 57 61 62 64 85 96 128 129'.split(' '))
+  const known = new Set(
+    '1 2 3 4 5 6 7 8 9 10 11 13 15 17 19 20 21 22 23 24 25 28 29 30 31 32 33 35 41 42 43 44 51 54 56 57 58 59 61 62 63 64 67 71 80 85 87 96 120 128 129 131 132 302 303 371 kWD kA2 kA3 kA4 kA8 kA11 kA28'.split(
+      ' ',
+    ),
+  )
   const points = new Float64Array(rows.length * 2),
     order = []
   let minY = Infinity,
@@ -88,7 +92,7 @@ function parse(data) {
 onmessage = ({ data: { op, value } }) => {
   try {
     if (op === 'geode') {
-      importScripts('../scripts/libs/fflate.min.js')
+      importScripts('../libs/fflate.min.js')
       let count = 0
       const files = fflate.unzipSync(value, {
         filter: (entry) => {
@@ -100,6 +104,7 @@ onmessage = ({ data: { op, value } }) => {
       if (!files['mod.json']) throw Error('No root mod.json in package')
       return postMessage({ manifest: JSON.parse(decoder.decode(files['mod.json'])) })
     }
+    if (op === 'lines') return postMessage(encode(pako.gzip(value.join(';'))))
     if (op === 'pack') return postMessage(encode(pako.gzip(value)))
     const { data, encoding } = unpack(value)
     if (data.startsWith('<') || data.startsWith('{')) return postMessage({ data, encoding })

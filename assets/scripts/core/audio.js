@@ -449,7 +449,7 @@ class AudioManager {
     }
     
     if (window._onlineSongBuffer && window._onlineSongKey === window.currentlevel?.[0]) {
-      const startOffset = window._onlineSongOffset || 0;
+      const startOffset = this._getLevelSongStartOffset();
       this._playOnlineBuffer(window._onlineSongBuffer, startOffset);
       if (this._onlineGain) {
         this._onlineGain.gain.value = this._effectiveVolume();

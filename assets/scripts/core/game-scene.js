@@ -514,8 +514,16 @@ class GameScene extends UIScene {
       window._mainLevelReturnToSelect
     );
     this._menuOpeningFromBlack = !!returningToMenuOverlay;
+    if (returningToMenuOverlay) WD.releaseItems(this);
     window.kbResetHandlers();
-    this.events.once("shutdown", () => window.kbResetHandlers());
+    this.events.once("shutdown", () => {
+      window.kbResetHandlers();
+      this._wdObjectIndex = this._wdHits = this._editorCursorKeys = null;
+      window.levelObjects = [];
+      window._animatedSprites.length = 0;
+      if (this._wdTextKey) this.cache.text.remove(this._wdTextKey);
+      this._wdTextKey = null;
+    });
     const returningFromSecretChallenge = window._mainLevelReturnToSelect && window.currentlevel?.[2] === "level_67";
     if (returningFromSecretChallenge) {
       this.game.registry.remove("autoStartGame");
@@ -544,6 +552,7 @@ class GameScene extends UIScene {
     this._player = new PlayerObject(this, this._state, this._level);
     this._player._activationKey = "main";
     window._gameScene = this;
+    window.WD?.monitor(this);
     if (window.customCubeIconSrc) {
       window.setCustomCubeIcon(window.customCubeIconSrc)
         .catch(error => console.warn("Could not restore the custom icon", error));
@@ -571,6 +580,7 @@ class GameScene extends UIScene {
         window.currentlevel[2] === window._onlineLevelId) {
       try {
         this.cache.text.entries.set(window._onlineLevelId, window._onlineLevelString);
+        this._wdTextKey = window._onlineLevelId;
       } catch(e) {}
     }
     window.BeastAnim.loadDescs(this);
@@ -578,9 +588,16 @@ class GameScene extends UIScene {
     if (!_0x591888 && window._onlineLevelString && window.currentlevel[2] === window._onlineLevelId) {
       _0x591888 = window._onlineLevelString;
     }
-    if (_0x591888 && !returningFromSecretChallenge) {
+    this._wdBuilding = false;
+    if (_0x591888 && !returningFromSecretChallenge && !returningToMenuOverlay) {
+      if(this.game.registry.get("autoStartGame") && _0x591888.length>60000){
+        return WD.buildLevel(this,_0x591888,()=>this._finishCreate(returningToMenuOverlay));
+      }
       this._level.loadLevel(_0x591888);
     }
+    this._finishCreate(returningToMenuOverlay);
+  }
+  _finishCreate(returningToMenuOverlay) {
     const _resolveGdArtId = (key, fallback = 1) => {
       const raw = window.settingsMap?.[key];
       const parsed = parseInt(raw ?? fallback, 10);
@@ -2254,6 +2271,7 @@ class GameScene extends UIScene {
     return _0xd8019e * 60;
   }
   update(_0x54fa47, deltaTime) {
+    if(this._wdBuilding)return;
     this._restoreMirrorTransforms();
     if (this._pauseBtn && window.hidePauseBtn) {
       this._pauseBtn.setAlpha(0);
@@ -2275,12 +2293,12 @@ class GameScene extends UIScene {
             return;
         }
 
-        if (window.isEditorPause) return;
+        if (window.isEditorPause || WD.isOpen()) return;
         const pointer = this.input.activePointer;
         this._hitObjects = this.input.hitTestPointer(pointer);
         this._levelEditor._handleEditorCamera(deltaTime);
         this._levelEditor._updateEditorGrid();
-        if (pointer.isDown && !this._isDraggingSlider) {
+        if (pointer.isDown && !this._wdControlDown && !this._isDraggingSlider) {
             if (this._isSwipeEnabled) {
               if (this._editorTab !== "edit") {
                 if (this._hitObjects.length !== 0) return;
@@ -2669,6 +2687,7 @@ class GameScene extends UIScene {
     this._playTime += deltaTime / 1000;
     this._audio.update(deltaTime / 1000);
     deltaTime *= this._level._timeWarp;
+    this._level.stepCameraZoom(deltaTime/1000);
 
     if (!window.enableLDM) {
       window._animTimer += deltaTime;

@@ -1,43 +1,57 @@
-# WEB DASHERS migration plan
+# WEB DASHERS integration guide
 
-The static client loads global JavaScript, Phaser, pako and object definitions via index.html. LevelEditor binds methods to GameScene. It already has timeline, selection, camera, snapping and property controls. Its serializer rewrites raw properties, filters ID 749 and synchronously gzips and base64 encodes created_levels in localStorage. Downloaded levels use GDLevelDB. UI scene, GDapiWrapper and config use a configurable proxy for search, songs, daily/weekly and downloads. Local preferences and records are not evidence of an authenticated profile. No authorized account provider was identified. Large synchronous string conversions, repeated object table allocation and eager asset loading are risks.
+## Running the game
 
-1. Add bounded worker codecs and XML dictionary editing. Keep original bytes, ordered records and opaque fields. Verify against bundled data before wiring saves.
-2. Add a versioned data-only extension registry and Geode manifest checks. Keep browser-only objects in portable projects.
-3. Add a lazy workspace to the existing page with a separate IndexedDB library. Import copies from Create and explicitly publish copies back to Create. Never upgrade saves in place. Reuse existing network transport and measure actual timings.
-4. Exercise browser flows, network failures and round trips. Document limitations and rollback. Preserve the existing Phaser player and its supported gameplay subset.
-## Install and migrate
+For a loopback-only preview with the companion, use `npm ci` and `npm run preview`, open [the local preview](http://127.0.0.1:3000) and choose **Settings → Geode → Connect**. Press Ctrl+C in the terminal to stop both services.
 
-Run `npm ci` with Node 24, then `npm start`. Open the printed localhost address and select **Studio** in the upper right. Use localhost or HTTPS for browser storage, UUIDs and workers. Deploy index.html and the full assets and wd_branding directories together with JavaScript MIME types for .mjs. There is no build step. The fflate UMD bundle and license are copied from the locked package into assets/scripts/libs. The existing proxy configuration stays in index.html and assets/scripts/utils/config.js.
+### Running the client separately
 
-Use the same scheme, host, port and browser profile as before to see existing saves. Back up important data before switching hosts. Studio never bulk converts existing saves. Open **Collections → Open copy** on a Create level or drop a supported file. Save explicitly to store a separate version in WebDashersStudio IndexedDB. Titles, thumbnails, folder and collection labels are local. Export .wd to move projects between browsers. Use **Original** to recover the input bytes. If storage is full, download a file before closing the page.
+Use a recent Node.js release with npm. Run `npm ci` followed by `npm start` at the repository root. Open [localhost on port 3000](http://localhost:3000) in an up-to-date browser. Use an HTTP server for modules, workers and game assets. The Pages workflow deploys the static client on pushes to main. The companion runs separately on the player's computer.
 
-**Copy to Create** adds a new local entry in created_levels for the existing Phaser editor. Reopen the Create menu to see it. This path transfers gameplay data and basic metadata. Official song interpretation, triggers and the legacy editor's normalization can change behavior. Keep the Studio master. Neither editing surface automatically updates the other. Returning to the game keeps unsaved Studio changes in memory until reload.
+| In the game | What to do |
+| --- | --- |
+| Create → My Levels | Choose New, Import, or Find. Drop a single file here, on Search or in the paused editor. Review the layout preview, object count and warnings before importing. |
+| My Levels → View | Edit the name and description. Use the wrench to set creator metadata, revision, collection and thumbnail. Make an independent copy with Duplicate. Export offers the original file when available. |
+| Editor | Use Find to filter by object or category, then select a result in the build grid. The Items tab appears for custom definitions. Select in Edit mode and open Fields to inspect properties and edit supported fields. Save and Play reloads trigger changes. Pause → Export saves first. |
+| Search | Enter a name or level ID. Use filters and page arrows, or open Featured. Click a creator with a public account ID to refresh their profile. My Levels searches local collections. |
+| Settings → Account | View the local player and look up public GD statistics by account ID. Pin a profile to refresh public data on opening Account. Clear saved ID removes the bookmark. |
+| Settings → Graphics | Toggle particles and the monitor. It samples Phaser FPS, frame time, page loading time, the last GD request, texture count and JS heap when available. |
+| Settings → Packs | Add items or install, review and disable JSON packs. See the [developer guide](SDK.md). |
 
-To roll back, export .wd backups, then restore the prior static deployment on the same origin. Older clients ignore WebDashersStudio, wd.* preferences and the wd-search-v1 cache. Copies explicitly made in Create remain there. Clearing site data also erases local game saves.
+### Local saves
 
-## Validation
+Existing My Levels entries remain readable. Saving moves large level payloads to IndexedDB in `WebDashersProjects` and keeps the list and settings in localStorage. On browsers supporting IndexedDB enumeration, **My Levels → Find → Previous local projects** can import earlier Studio saves on the same origin. A different browser profile, host or port has separate storage. Export files before clearing site data. Thumbnails and collections are local library information.
 
-Run `npm test` with Edge installed, or set CHROME_PATH to a Chromium executable. Tests use a temporary browser profile and an ephemeral loopback server. Optional PowerShell settings follow.
+### Optional local companion
 
-```powershell
-$env:GMD_SAMPLE = 'C:\samples\sample.gmd;C:\samples\sample.gdlvl'
-$env:MOD_SAMPLE = 'C:\samples\mod.json'
-$env:STRESS = '1'
-$env:LIVE_GD = '1'
-npm test
-```
+In a second terminal, run `npm run companion`. The Windows default is `I:/Steam/steamapps/common/Geometry Dash`. To use another library, set `GD_HOME` or run `npm run companion -- "D:/Games/Geometry Dash"`. Run `npm run companion -- --check` to scan once without serving. Leave the companion running for browser requests.
 
-LIVE_GD runs an informational search through the configured transport. Inspect its printed result separately. A test pass does not guarantee upstream availability. STRESS samples the JS heap and an interval during 30 repeated loads. This checks responsiveness during parsing only.
+Choose **Settings → Geode → Connect** and allow access to the local network if the browser requests it. This opts into scanning when the panel opens and routing supported public GD queries through the loopback service. Use Disconnect to forget this preference and Ctrl+C to stop the service. The browser can also import explicitly selected `.geode` packages and `mod.json` files.
 
-External testing used [gmdkit's offline sample](https://github.com/UHDanke/gmdkit/blob/HEAD/data/gmd/offline/example_level.gmd), [GD Randomizer](https://github.com/Ekp14-dev/Geometry-dash-level-gdlvl), [Dark Conviction](https://github.com/daviddominic-lgtm/gdlvls) and [GDShare's manifest](https://github.com/HJfod/GDShare/blob/HEAD/mod.json). They are not redistributed. The archive test wraps the manifest in a generated ZIP. Round trips compare decoded level strings. They do not verify acceptance by the desktop game.
+The companion reads root manifests from packages in `geode/mods`. Package presence does not establish that a mod is enabled or loaded. Check declared Windows targets, required dependencies and simple semantic versions in the panel. Exported settings are JSON drafts based on manifest defaults. The companion never executes a mod, installs packages, reads player saves or writes game files. If Geode is absent, the public relay can still run.
 
-## Support boundaries
+### File and gameplay compatibility
 
-* The reader detects UTF-8, gzip bytes, Base64 and URL-safe Base64 compressed strings, single XML dictionaries and v1 .wd files by content. A final null terminator is tolerated. XML dictionaries preserve unknown nodes and raw records retain ordering and repeated keys. XML whitespace, declarations and compression may change on export. Original is the byte-preserving option.
-* Limits are 32 MiB per input and inflated layer, approximately 300,000 records and 1 MiB per object. GMD2 archives, binary plists, save databases, ambiguous XML and unsupported schemas are rejected. Native export requires GD short keys. XML, preview and individual edits still use the main thread. Main-game startup remains asset intensive.
-* Game code 22 identifies the release family. Binary code 51 is used for 2.209 requests. Generic property editing, trigger lookup and structure previews do not simulate every gameplay object. Unsupported property diagnostics list keys outside the inspector's recognized set. The original game remains the playback engine.
-* Level search, ID lookup, timed downloads and creator data depend on live services. The existing transport can send public queries to third-party proxies. Studio keeps up to 12 recent results in memory and 24 public search pages in Cache Storage when available. Saved results are labeled on network failure. Offline app startup is not provided. No credentials are collected. No account sync or global ranking provider is configured.
-* Geode metadata is user-selected. Compatibility checks use declared platform targets and simple version constraints. They cannot establish runtime compatibility. No native loader, background companion, live settings writes or arbitrary third-party code is installed.
+The reader checks content before choosing a decoder. It accepts a single GD XML dictionary, an XML plist, UTF-8 level strings, gzip bytes, standard and URL-safe Base64-compressed data, and v1 `.wd` projects. GMD export writes XML. GDLVL export writes compressed, Base64-encoded short-key XML. Export reopens and compares decoded records before download. Original file returns the original bytes. XML formatting and compression can change on conversion. Unknown XML nodes and repeated object fields are retained, but editor normalization can reorder records. For namespaced objects use `.wd` to keep definitions.
 
-Format references include [GD Docs client levels](https://boomlings.dev/resources/client/level), [search](https://boomlings.dev/endpoints/levels/getGJLevels21), [download](https://boomlings.dev/endpoints/levels/downloadGJLevel22), [Geode configuration](https://github.com/geode-sdk/docs/blob/main/mods/configuring.md) and [GDShare](https://github.com/HJfod/GDShare). GD Docs describes community observations of the game protocol. It is not an authorization provider.
+Limits are 32 MiB per file or inflated layer, 300,000 records and 1 MiB per record. ZIP/GMD2, binary plists, save databases, ambiguous dictionaries and unsupported project schemas are rejected. Decoding, validation, spatial sorting and compression use workers. The editor builds large levels over multiple frames. XML parsing, texture creation, previews and individual edits still use the main thread. Device memory and browser storage quotas matter.
+
+The compatibility target uses game family 22 and binary 51. A game family alone cannot identify a patch release. The existing Phaser runtime handles its supported objects and triggers, with added camera zoom and time-warp editing. Zoom uses linear interpolation between 0.25× and 4×. Preserving a property is separate from playing its effect. Unknown objects, shaders, camera effects, platformer behavior and physics may differ from desktop GD. A browser round trip cannot confirm desktop acceptance.
+
+### Public services and accounts
+
+Search, ID lookup, downloads, daily and weekly data, creators and profiles depend on the upstream service. The browser can encounter CORS restrictions or unavailable relays. Public queries can go to the configured third-party proxy when the direct route or local companion is unavailable. Use the optional companion to query the game server from Node. Audio uses separate sources. The client deduplicates in-flight requests, keeps up to 12 recent responses and can keep 24 public search pages in Cache Storage for labeled fallback. A static deployment cannot run Node.
+
+WEB DASHERS retains its local profile. Public GD IDs, profile bookmarks and file credits do not verify a signed-in player. No authorized GD sign-in provider is configured. Private account linking, verified ownership, uploading and cloud save synchronization are unavailable. The client does not request GD passwords.
+
+The file and protocol mappings use community documentation for [client level keys](https://boomlings.dev/resources/client/level), [level strings](https://boomlings.dev/resources/client/level-components/level-string), [server fields](https://boomlings.dev/resources/server/level), [search](https://boomlings.dev/endpoints/levels/getGJLevels21), [downloads](https://boomlings.dev/endpoints/levels/downloadGJLevel22) and [public profiles](https://boomlings.dev/endpoints/users/getGJUserInfo20). See also [Geode configuration](https://github.com/geode-sdk/docs/blob/main/mods/configuring.md) and [GDShare](https://github.com/HJfod/GDShare).
+
+### Tests
+
+Run `npm test` with Microsoft Edge installed or point `CHROME_PATH` at a Chromium executable. The default suite runs browser, module and Phaser workflow tests. Set optional environment variables before launching the suite.
+
+- `GMD_SAMPLE` holds semicolon-separated paths to real samples. `MOD_SAMPLE` points to a mod.json for the archive test.
+- `GD_HOME` enables the local companion test. Stop any running companion first so the test can use port 21909. `LIVE_GD=1` adds public service assertions. Network failures can fail this test.
+- `STRESS=1` checks the browser timer and samples JS heap during 30 repeated decodes. `EDITOR_SAMPLE=assets/levels/56199846.txt` measures time and timer ticks while opening a large level. `WD_PREVIEW=1` saves snapshots in the system temporary folder.
+
+External fixtures used during development were [gmdkit's example](https://github.com/UHDanke/gmdkit/blob/HEAD/data/gmd/offline/example_level.gmd), [GD Randomizer](https://github.com/Ekp14-dev/Geometry-dash-level-gdlvl), [Dark Conviction](https://github.com/daviddominic-lgtm/gdlvls) and [GDShare's manifest](https://github.com/HJfod/GDShare/blob/HEAD/mod.json). Supply local copies for the optional tests.

@@ -19,6 +19,17 @@ export function item(input) {
   }
   if (value.properties && (typeof value.properties !== 'object' || Array.isArray(value.properties)))
     throw Error('Invalid item properties')
+  if (value.triggerId != null && ![901, 1007, 1049, 1268, 1913, 1935].includes(value.triggerId))
+    throw Error('Unsupported trigger adapter')
+  if (
+    value.fields &&
+    (typeof value.fields !== 'object' ||
+      Array.isArray(value.fields) ||
+      Object.entries(value.fields).some(
+        ([k, v]) => !/^\d+$/.test(k) || +k <= 3 || !['string', 'number'].includes(typeof v) || /[,;]/.test(v),
+      ))
+  )
+    throw Error('Expected numeric property keys and single GD values')
   return { category: 'Custom', color: '#b9fa45', apiVersion: 1, ...value }
 }
 export function plugin(p, active = []) {
@@ -78,7 +89,8 @@ export function checks(m, mods, os = 'win') {
   const version = typeof m.gd === 'string' ? m.gd : m.gd?.[os]
   const issues = []
   if (!version) issues.push(m.gd ? 'Platform not listed' : 'Unknown GD target')
-  else if (!['*', target].includes(version)) issues.push('Incompatible GD target ' + version)
+  else if (!['*', target].includes(version))
+    issues.push('Declared for GD ' + version + ', expected ' + target)
   const deps = Array.isArray(m.dependencies)
     ? m.dependencies
     : Object.entries(m.dependencies || {}).map(([id, v]) =>

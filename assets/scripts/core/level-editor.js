@@ -83,7 +83,9 @@ class LevelEditor {
     if (this._editorGridGraphics) this._editorGridGraphics.destroy();
     this._editorGridGraphics = this.add.graphics().setDepth(5);
     const allObj = this._rawEditorObjectDefs ||= allObjects;
-    this._editorObjectIds ||= Object.keys(allObj).map(Number).filter(id => id > 0);
+    this._editorObjectIds = Object.keys(allObj).map(Number).filter(id => id > 0 && !allObj[id].wdKey);
+    this._wdHits = null;
+    this._currentBuildCategory = "blocks";
     this._editorPage = 0;
     this._maxPerPage = 12;
     this._isSwipeEnabled = false;
@@ -105,7 +107,9 @@ class LevelEditor {
     this._editorPlaytestSavedView = null;
     this._editorPlaytestPauseView = null;
     this._editorPlaytestLastTrailPoint = null;
-    this.input.on('pointerdown', (pointer) => {
+    this.input.on('pointerdown', (pointer, hits) => {
+        this._wdControlDown = !!(window.isEditorPause || WD.isOpen() || hits?.length);
+        if (this._wdControlDown) return;
         if (this._editorPlaytestActive && !this._editorPlaytestPaused) return;
         this._clickStartPos.x = pointer.x;
         this._clickStartPos.y = pointer.y;
@@ -122,8 +126,8 @@ class LevelEditor {
             this._updateEditorBoxSelect(pointer);
         }
     });
-    this.input.on('pointerup', (pointer) => {
-        if (this._editorPlaytestActive && !this._editorPlaytestPaused) {
+    this.input.on('pointerup', (pointer, hits) => {
+        if (this._wdControlDown || window.isEditorPause || WD.isOpen() || hits?.length || this._editorPlaytestActive && !this._editorPlaytestPaused) {
             this._lastSwipeGridX = -1;
             this._lastSwipeGridY = -1;
             this._isDragging = false;
@@ -219,6 +223,8 @@ class LevelEditor {
     this._makeBouncyButton(editorSettings, 1.0, () => {this._openEditorLevelSettingsPopup();}, () => !this._editorLevelSettingsPopup);
     this._makeBouncyButton(editorPause, 1.0, () => this._showEditorPauseMenu(true), () => true);
     this._makeBouncyButton(this._deleteButton, 0.9, () => this._deleteSelectedObject(), () => true);
+    WD.gameButton(this,this._editorGui,192-screenWidth,0,"Find",()=>WD.objectPicker(this),110);
+    WD.gameButton(this,this._editorGui,316-screenWidth,0,"Fields",()=>WD.properties(this),120);
     this._initEditorPauseMenu();
 
     this._toolbox = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
@@ -742,6 +748,17 @@ class LevelEditor {
 
   _getEditorSaveIndexForObjectId(objectId) {
     if (!Array.isArray(window.levelObjects) || !Number.isInteger(objectId)) return -1;
+    if (window.levelObjects[objectId]?._eeObjectId === objectId) return objectId;
+    const cached=this._wdObjectIndex;
+    if (cached?.src===window.levelObjects && cached.length===window.levelObjects.length) {
+      const index=cached.byId.get(objectId);
+      if (window.levelObjects[index]?._eeObjectId===objectId) return index;
+    } else {
+      const byId=new Map();
+      window.levelObjects.forEach((obj,i)=>{if(obj)byId.set(obj._eeObjectId,i)});
+      this._wdObjectIndex={src:window.levelObjects,length:window.levelObjects.length,byId};
+      if (byId.has(objectId)) return byId.get(objectId);
+    }
 
     for (let i = 0; i < window.levelObjects.length; i++) {
         const obj = window.levelObjects[i];
@@ -1308,6 +1325,7 @@ class LevelEditor {
     if (!this._editorPlaytestActive || this._editorPlaytestPaused) return;
 
     this._audio.update(deltaTime / 1000);
+    this._level.stepCameraZoom(deltaTime/1000);
     deltaTime *= this._level._timeWarp;
     this._state.mirrored = false;
     this._state2.mirrored = false;
@@ -1727,6 +1745,7 @@ class LevelEditor {
     const objectDef = getObjectFromId(objId);
     if (!objectDef) return null;
 
+    if (objectDef.wdIcon) return this.add.image(x,y,objectDef.wdIcon).setDisplaySize(52,52);
     let frameName = objectDef.frame;
 
     if (objectDef.randomFrames && objectDef.randomFrames.length) {
@@ -1996,6 +2015,7 @@ class LevelEditor {
     this._gridContainer = this.add.container(0, 0);
     this._toolbox.add(this._gridContainer);
     
+    if (WD.customIds().length) OBJECT_CATEGORIES.push({id:"custom",types:[]});
     const allObjectsData = this._rawEditorObjectDefs ||= allObjects;
     const itemsForGrid = [];
     this._currentBuildCategory = this._currentBuildCategory || "blocks";
@@ -2003,10 +2023,14 @@ class LevelEditor {
     if (this._editorTab === "build") {
         this._categoryContainer = this.add.container(screenWidth / 2, screenHeight - 218);
         this._toolbox.add(this._categoryContainer);
-        const catSpacing = 85;
+        const catSpacing = OBJECT_CATEGORIES.length>8 ? 76 : 85;
         const catStartX = -((OBJECT_CATEGORIES.length - 1) * catSpacing) / 2;
         OBJECT_CATEGORIES.forEach((cat, i) => {
             const isSelected = this._currentBuildCategory === cat.id;
+            if (cat.id === "custom") {
+              WD.gameButton(this,this._categoryContainer,catStartX + i*catSpacing+15,0,"Items",()=>{this._currentBuildCategory="custom";this._editorPage=0;this._buildObjectGrid()},97,43);
+              return;
+            }
             const btn = this.add.image(catStartX + (i * catSpacing), 0, cat.icon).setInteractive().setScale(0.12).setTint(isSelected ? 0x888888 : 0xffffff).setAlpha(isSelected ? 1 : 0.33);
             this._categoryContainer.add(btn);
             this._makeBouncyButton(btn, 0.12, () => {
@@ -2033,13 +2057,14 @@ class LevelEditor {
             return framesToCheck.some(frame => typeof frame === "string" && frame.toLowerCase().includes("slope"));
         };
 
-        for (const i of this._editorObjectIds) {
+        const directIds=this._currentBuildCategory==="custom"? WD.customIds():this._currentBuildCategory==="results"?this._wdHits:null;
+        for (const i of directIds || this._editorObjectIds) {
             if (i === 749) continue;
             if (this._currentBuildCategory === "orbs" && i === 142) continue;
             const def = getObjectFromId(i);
             const rawDef = allObjectsData[String(i)]; 
             
-            if (def && rawDef && matchesCategory(activeCatDef, rawDef)) {
+            if (def && rawDef && (directIds || matchesCategory(activeCatDef, rawDef))) {
                 itemsForGrid.push({ type: "object", id: i, frame: def.frame });
             }
         }
@@ -2093,7 +2118,7 @@ class LevelEditor {
     }
 
     if (this._editorTab === "build") {
-        window.totalPages = Math.ceil(itemsForGrid.length / this._maxPerPage);
+        window.totalPages = Math.max(1,Math.ceil(itemsForGrid.length / this._maxPerPage));
     } else if (this._editorTab === "edit") {
         window.totalPages = 3;
     } else if (this._editorTab === "delete"){
@@ -2136,10 +2161,12 @@ class LevelEditor {
         this._toolbox.add(this._pageDotsContainer);
 
         const dotSpacing = 18;
-        const dotsStartX = (screenWidth / 2) - ((window.totalPages - 1) * dotSpacing) / 2;
+        const numDots = Math.min(29,window.totalPages);
+        const firstDot = Math.max(0,Math.min(window.totalPages-numDots,this._editorPage-14));
+        const dotsStartX = (screenWidth / 2) - ((numDots - 1) * dotSpacing) / 2 - firstDot*dotSpacing;
         const dotsY = screenHeight - 10;
 
-        for (let i = 0; i < window.totalPages; i++) {
+        for (let i = firstDot; i < firstDot + numDots; i++) {
             const dot = this.add.circle(
                 dotsStartX + (i * dotSpacing),
                 dotsY,
@@ -2173,6 +2200,7 @@ class LevelEditor {
 
         if (item.type === "object") {
             const btnBg = this.add.image(x, y, "GJ_GameSheet03", "GJ_checkOff_001.png").setScale(1.2).setInteractive();
+            btnBg.setName("wd-object-"+(getObjectFromId(item.id)?.wdKey || item.id));
             const icon = this._createEditorObjectButtonPreview(x, y, item.id);
             if (window.selectedObjId === item.id) {
                 btnBg.setTint(0x888888);
@@ -2898,6 +2926,7 @@ class LevelEditor {
 
 
   _editorAction() {
+    if (this._wdControlDown || window.isEditorPause || WD.isOpen() || this._wdSaving) return;
   if (this._editorPlaytestActive && !this._editorPlaytestPaused) return;
 
   if (this._editorTab === "build") {
@@ -3105,6 +3134,7 @@ class LevelEditor {
         saveData._raw["31"] = defaultText;
     }
 
+    WD.setupInstance(saveData);
     window.levelObjects.push(saveData);
     this._level._spawnObject(saveData);
 
@@ -8857,6 +8887,11 @@ class LevelEditor {
         .setInteractive();
     this._editorMenuContainer.add(bgDim);
 
+    WD.gameButton(this,this._editorMenuContainer,screenWidth/2+345,screenHeight/2-70,"Import",()=>WD.pickLevel(this),176);
+    WD.gameButton(this,this._editorMenuContainer,screenWidth/2+345,screenHeight/2,"Export",()=>WD.run(this,async()=>{
+      if(await this._saveEditorLevel())await WD.details(this,this._getCurrentEditorLevelRecord().level,true);
+    }),176);
+    WD.gameButton(this,this._editorMenuContainer,screenWidth/2+345,screenHeight/2+70,"Packs",()=>WD.manage(this),176);
     const returnToLevelView = async (showLoading = false) => {
         this._showEditorPauseMenu(false);
         this._stopEditorPlaytest?.();
@@ -8882,7 +8917,7 @@ class LevelEditor {
             cb: async () => { 
                 this._showEditorPauseMenu(false);
                 this._stopEditorPlaytest?.();
-                if (!this._saveEditorLevel()) return;
+                if (!await this._saveEditorLevel()) return;
                 const savedRecord = this._getCurrentEditorLevelRecord?.().level || null;
                 window._createdLevelReturnToView = {
                     createdId: savedRecord?.createdId ?? window.currentlevel?.[2] ?? window._onlineLevelId,
@@ -8898,7 +8933,7 @@ class LevelEditor {
         { 
             text: "Save and Exit", 
             cb: async () => { 
-                if (!this._saveEditorLevel()) return;
+                if (!await this._saveEditorLevel()) return;
                 await returnToLevelView(true);
             } 
         },
@@ -8915,6 +8950,7 @@ class LevelEditor {
 
         this._editorMenuContainer.add([btnImg, label]);
 
+        btnImg.setName("wd-"+data.text);
         this._makeCompositeBouncyButton(btnImg, [btnImg, label], 0.75, () => {
             data.cb();
         }, () => true);
@@ -9004,7 +9040,7 @@ _serializeObject(object) {
 
   let objectData = { ...(object._raw || {}) };
 
-  objectData[1] = String(object.id);
+  objectData[1] = getObjectFromId(object.id)?.wdKey || String(object.id);
   objectData[2] = String(object.x ?? 0);
   objectData[3] = String(object.y ?? 0);
   objectData[4] = object.flipX ? "1" : "0";
@@ -9059,7 +9095,7 @@ _serializeObject(object) {
   objectData[21] = String(object.color1 ?? 0);
   objectData[22] = String(object.color2 ?? 0);
 
-  if (object.text !== undefined || objectData[31] !== undefined || objectData["31"] !== undefined) {
+  if (getObjectFromId(object.id)?.textObject) {
     const objectDef = typeof getObjectFromId === "function" ? getObjectFromId(parseInt(object.id ?? objectData[1] ?? 0, 10)) : null;
     const plainText = object.text !== undefined
       ? String(object.text ?? "")
@@ -9094,55 +9130,12 @@ _serializeObject(object) {
     }
   }
 
-  const parts = [];
-
-  for (const key in objectData) {
-    if (objectData[key] === undefined) continue;
-    parts.push(key, String(objectData[key]));
+  return WD.serializeFields(object,objectData);
   }
-
-  return parts.join(",");
-  }
-
 
   _saveEditorLevel() {
-    const levelData = {
-        objects: window.levelObjects,
-        settings: window.settingslist
-    };
-
-    const newLevelString = this._serializeLevel(levelData);
-
-    let createdLevels = JSON.parse(localStorage.getItem("created_levels") || "[]");
-    let levelIndex = createdLevels.findIndex(l => l.createdId === window.currentlevel[2]);
-
-    if (levelIndex !== -1) {
-        createdLevels[levelIndex].levelString = newLevelString;
-        createdLevels[levelIndex].lastModified = Date.now();
-
-        if (this._editorPendingSongId !== undefined) {
-            createdLevels[levelIndex].songId = this._editorPendingSongId;
-            createdLevels[levelIndex].song = this._editorPendingSongName || createdLevels[levelIndex].song;
-        }
-
-        try {
-            window.gameCache.setItemWithQuotaRecovery("created_levels", JSON.stringify(createdLevels));
-        } catch (err) {
-            console.error("Failed to save editor level", err);
-            alert("Could not save this level because browser storage is full. Free up browser storage and try again.");
-            return false;
-        }
-
-        window._onlineLevelString = createdLevels[levelIndex].levelString;
-        window._onlineLevelName = createdLevels[levelIndex].levelName;
-        window._onlineLevelId = createdLevels[levelIndex].createdId;
-
-        this._editorPendingSongId = undefined;
-        this._editorPendingSongName = undefined;
-    }
-    return true;
+    return WD.run(this,()=>WD.save(this));
   }
-
 
   _initEditorTimeline() {
     const y = 40;

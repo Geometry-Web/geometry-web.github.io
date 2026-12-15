@@ -26,7 +26,7 @@ jobs:
           mkdir dist
           cp -R index.html assets wd_branding dist/
           rm dist/assets/levels/dwnload.py
-          test -s dist/assets/studio/launch.mjs
+          test -s dist/assets/scripts/platform/integration.mjs
           test -s dist/assets/scripts/core/main.js
 
       - name: Setup Pages

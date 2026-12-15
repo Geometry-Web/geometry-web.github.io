@@ -1,0 +1,271 @@
+import { codec } from './format.mjs'
+import { sheet, el, input, button, readLocal, storeLocal } from './controls.mjs'
+import { status, profile, publicData } from './levels.mjs'
+
+const derived = {
+  1: 'id',
+  2: 'x',
+  3: 'y',
+  4: 'flipX',
+  5: 'flipY',
+  6: 'rot',
+  20: 'editorLayer',
+  21: 'color1',
+  22: 'color2',
+  24: 'zLayer',
+  25: 'zOrder',
+  31: 'text',
+  32: 'scale',
+  57: 'groups',
+  61: 'editorLayer2',
+  128: 'scaleX',
+  129: 'scaleY',
+  131: 'warp',
+  132: 'warp',
+  kA2: 'gameMode',
+  kA3: 'miniMode',
+  kA4: 'speed',
+  kA8: 'dualMode',
+  kA11: 'flipGravity',
+  kA28: 'mirrored',
+}
+// Native saves only replace edited fields. Retain duplicate keys, exact number
+// spelling and opaque values in the original order.
+export function serializeFields(object, encoded) {
+  const original = object._wdRow
+  if (!original)
+    return Object.entries(encoded)
+      .filter(([, v]) => v !== undefined)
+      .flat()
+      .join(',')
+  const was = parseObject(original)
+  const changes = new Map()
+  const current = object._raw || {}
+  for (const [key, v] of Object.entries(current))
+    if (String(v) !== was._raw[key] && key !== '_eeObjectId') changes.set(key, String(v))
+  if (object._wdExitOffset === current[54]) changes.delete('54')
+  const turned = was.rot !== object.rot || was.warp !== object.warp
+  const scaled = was.scaleX !== object.scaleX || was.scaleY !== object.scaleY || was.scale !== object.scale
+  for (const [key, prop] of Object.entries(derived)) {
+    if (
+      object[prop] !== was[prop] ||
+      (turned && ['6', '131', '132'].includes(key)) ||
+      (scaled && ['32', '128', '129'].includes(key))
+    ) {
+      changes.set(key, encoded[key])
+      if (key === '57') changes.set('33', undefined)
+    }
+  }
+  for (const key of Object.keys(was._raw))
+    if (!Object.hasOwn(current, key) && !Object.hasOwn(derived, key)) changes.set(key, undefined)
+  if (!changes.size) return original
+  const fields = original.split(',')
+  const out = []
+  const last = new Map()
+  for (let j = 0; j + 1 < fields.length; j += 2) last.set(fields[j], j)
+  for (let j = 0; j + 1 < fields.length; j += 2) {
+    const key = fields[j]
+    if (!changes.has(key)) {
+      out.push(key, fields[j + 1])
+      continue
+    }
+    const next = changes.get(key)
+    if (next !== undefined) out.push(key, last.get(key) === j ? next : fields[j + 1])
+  }
+  for (const [key, v] of changes) if (v !== undefined && !last.has(key)) out.push(key, v)
+  if (fields.length % 2) out.push('')
+  return out.join(',')
+}
+
+const tick = () => new Promise(requestAnimationFrame)
+export async function buildLevel(scene, packed, finish) {
+  scene._wdBuilding = true
+  scene.input.enabled = false
+  const level = scene._level
+  const label = scene.add
+    .bitmapText(screenWidth / 2, screenHeight / 2, 'bigFont', 'Reading level', 40)
+    .setOrigin(0.5)
+    .setDepth(20000)
+  const parts = [level.container, level.additiveContainer, level.topContainer].filter(Boolean)
+  const shown = parts.map((c) => c.visible)
+  for (const c of parts) c.visible = false
+  try {
+    let data = window._wdPrepared
+    window._wdPrepared = null
+    if (data?.packed !== packed) data = await codec('unpack', new TextEncoder().encode(packed))
+    if (!data.rows) throw Error('Invalid level format')
+    const objects = []
+    let last = performance.now()
+    for (let i = 0; i < data.rows.length; i++) {
+      if (!data.rows[i]) continue
+      const o = parseObject(data.rows[i])
+      if (o) {
+        if (window.isEditor) o._wdPosition = i
+        objects.push(o)
+      }
+      if (i % 256 === 0 && performance.now() - last > 9) {
+        await tick()
+        if (scene._level !== level || !label.scene) return
+        last = performance.now()
+      }
+    }
+    for (const n of level._loadSteps(null, { settings: data.header, objects })) {
+      if (performance.now() - last > 9) {
+        label.setText('Building ' + Math.floor((n * 100) / objects.length) + '%')
+        await tick()
+        if (scene._level !== level || !label.scene) return
+        last = performance.now()
+      }
+    }
+    parts.forEach((c, i) => (c.visible = shown[i]))
+    label.destroy()
+    scene._wdBuilding = false
+    scene.input.enabled = true
+    finish()
+  } catch (error) {
+    console.error(error)
+    if (scene._level !== level) return
+    const p = sheet(scene, 'Level load failed')
+    el(p.inner, 'p', error.message)
+    p.dispose = () => {
+      scene.game.registry.remove('autoStartGame')
+      window.isEditor = false
+      window._onlineLevelString = null
+      window.currentlevel = [...window.allLevels[0]]
+      scene.input.enabled = true
+      scene.scene.restart()
+    }
+  }
+}
+
+function metrics(scene) {
+  const loop = scene.game.loop
+  const nav = performance.getEntriesByType('navigation')[0]
+  const heap = performance.memory?.usedJSHeapSize
+  return [
+    Math.round(loop.actualFps) + ' FPS • ' + loop.delta.toFixed(1) + ' ms/frame',
+    'JS heap ' + (heap ? Math.round(heap / 1048576) + ' MiB' : 'unavailable'),
+    'Page ' + (nav?.loadEventEnd ? Math.round(nav.loadEventEnd) + ' ms' : 'loading'),
+    'GD requests ' +
+      status.requests +
+      ' • ' +
+      status.active +
+      ' pending • ' +
+      Math.round(status.bytes / 1024) +
+      ' KiB',
+    'Last GD request ' + (status.ms == null ? 'none' : status.ms + ' ms'),
+    'Textures ' + scene.textures.getTextureKeys().length,
+  ]
+}
+let timer
+export function monitor(scene) {
+  clearInterval(timer)
+  document.getElementById('wd-performance')?.remove()
+  if (!readLocal('wd.monitor', false)) return
+  const out = el(document.body, 'output')
+  out.id = 'wd-performance'
+  const update = () => {
+    if (!document.hidden) out.textContent = metrics(scene).join(' • ')
+  }
+  timer = setInterval(update, 1000)
+  update()
+}
+export function graphics(scene) {
+  const p = sheet(scene, 'Graphics')
+  const stats = el(p.inner, 'p')
+  const update = () => (stats.textContent = metrics(scene).join('\n') + '\nLevel service • ' + status.message)
+  update()
+  const id = setInterval(update, 1000)
+  p.dispose = () => clearInterval(id)
+  const toggle = button(p.inner, readLocal('wd.monitor', false) ? 'Hide monitor' : 'Show monitor', () => {
+    const show = !readLocal('wd.monitor', false)
+    storeLocal('wd.monitor', show)
+    monitor(scene)
+    toggle.textContent = show ? 'Hide monitor' : 'Show monitor'
+  })
+  const fx = button(p.inner, window.enableParticles ? 'Particles on' : 'Particles off', () => {
+    window.enableParticles = !window.enableParticles
+    scene._saveSettings()
+    fx.textContent = window.enableParticles ? 'Particles on' : 'Particles off'
+  })
+}
+export function account(scene, value = '', lookupNow = false) {
+  const p = sheet(scene, 'Account')
+  el(p.inner, 'h3', 'WEB DASHERS • Local player')
+  el(
+    p.inner,
+    'p',
+    'Selected icon • ' +
+      window.currentPlayer +
+      '\nMy Levels • ' +
+      readLocal('created_levels').length +
+      '\nSaved online • ' +
+      readLocal('gd_saved_online_levels').length,
+  )
+  el(p.inner, 'h3', 'Geometry Dash • Disconnected')
+  const followed = readLocal('wd.publicProfile', null)
+  if (!value && followed) {
+    value = followed
+    lookupNow = true
+  }
+  const lookup = input(p.inner, 'Public GD account ID', /^\d+$/.test(value) ? value : '')
+  const result = el(p.inner, 'p')
+  const actions = el(p.inner, 'div', null, 'row')
+  const search = button(actions, 'Look up public profile', async () => {
+    const id = lookup.value.trim()
+    if (!/^[1-9]\d{0,11}$/.test(id)) throw Error('Enter a numeric account ID.')
+    actions.querySelector('.pin')?.remove()
+    result.textContent = 'Looking up public stats…'
+    p.status.textContent = ''
+    let user
+    try {
+      user = profile(await publicData('/getGJUserInfo20.php', { targetAccountID: id }, true), id)
+    } finally {
+      result.textContent = ''
+    }
+    if (!p.root.open) return
+    result.textContent =
+      'Public profile • ' +
+      user.name +
+      '\nAccount ' +
+      user.account +
+      ' • Player ' +
+      user.player +
+      '\nStars ' +
+      (user.stars ?? '—') +
+      ' • Demons ' +
+      (user.demons ?? '—') +
+      ' • Moons ' +
+      (user.moons ?? '—') +
+      ' • Creator points ' +
+      (user.creator ?? '—')
+    const pin = button(
+      actions,
+      readLocal('wd.publicProfile', null) === id ? 'Unpin profile' : 'Pin public profile',
+      () => {
+        const stored = readLocal('wd.publicProfile', null) === id
+        storeLocal('wd.publicProfile', stored ? null : id)
+        pin.textContent = stored ? 'Pin public profile' : 'Unpin profile'
+        p.status.textContent = stored ? 'Unpinned' : 'Public stats will refresh when you open Account.'
+      },
+      'pin',
+    )
+  })
+  if (followed) {
+    button(
+      actions,
+      'Clear saved ID',
+      () => {
+        storeLocal('wd.publicProfile', null)
+        account(scene)
+      },
+      'cancel',
+    )
+  }
+  if (lookupNow) search.click()
+  el(
+    p.inner,
+    'p',
+    'Pinning saves a public ID on this device only. No authorized sign-in provider is configured. Account linking, verified ownership and cloud sync are unavailable. File creator names are unverified metadata.',
+  )
+}

@@ -7,23 +7,24 @@
     <title>Web Dashers</title>
     <link rel="icon" type="image/x-icon" href="assets/favicon.ico">
     <link rel="stylesheet" href="assets/style.css">
+    <link rel="stylesheet" href="assets/scripts/platform/panels.css">
     <meta name="description" content="Web Dashers is a fan-made browser mod of the Geometry Dash Web Demo. It features the main levels, a built-in level creator, and a level search to play online levels. The project is actively in development, with more features and updates planned.">
     <meta name="theme-color" content="#C1FB3D">
 
     <!-- - Embeds - -->
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://web-dashers.github.io/" />
+    <meta property="og:url" content="https://geometry-web.github.io/" />
     <meta property="og:title" content="Web Dashers" />
     <meta property="og:description" content="Web Dashers is a fan-made browser mod of the Geometry Dash Web Demo. It features the main levels, a built-in level creator, and a level search to play online levels. The project is actively in development, with more features and updates planned." />
-    <meta property="og:image" content="https://web-dashers.github.io/wd_assets/thumbnail_1024.png" />
+    <meta property="og:image" content="https://geometry-web.github.io/wd_branding/thumbnail/thumbnail_1024.png" />
 
     <!-- Twitter -->
     <meta property="twitter:card" content="summary_large_image" />
-    <meta property="twitter:url" content="https://web-dashers.github.io/" />
+    <meta property="twitter:url" content="https://geometry-web.github.io/" />
     <meta property="twitter:title" content="Web Dashers" />
-    <meta property="twitter:description" content="Web Dashers is a fan-made browser mod of the Geometry Dash Web Demo. It features the main levels, a built-in level creator, and an evel search to play online levels. The project is actively in development, with more features and updates planned." />
-    <meta property="twitter:image" content="https://web-dashers.github.io/wd_assets/thumbnail_1024.png" />
+    <meta property="twitter:description" content="Web Dashers is a fan-made browser mod of the Geometry Dash Web Demo. It features the main levels, a built-in level creator, and a level search to play online levels. The project is actively in development, with more features and updates planned." />
+    <meta property="twitter:image" content="https://geometry-web.github.io/wd_branding/thumbnail/thumbnail_1024.png" />
 
     <!-- Libraries and stuff -->
     <script src="assets/scripts/game/allObjects.js?v=13"></script>
@@ -31,7 +32,7 @@
     <script src="assets/scripts/libs/phaser.min.js"></script>
     <script src="assets/scripts/libs/pako.min.js"></script>
     <script src="assets/scripts/utils/cache-manager.js"></script>
-    <script src="assets/scripts/api/GDapiWrapper.js"></script>
+    <script src="assets/scripts/api/GDapiWrapper.js?v=3"></script>
     <!-- workerssdsss nwo-->
     <script>
         (function () {
@@ -163,18 +164,19 @@
             };
         })();
     </script>
-    <script defer src="assets/scripts/utils/config.js?v=9"></script>
+    <script defer src="assets/scripts/utils/config.js?v=11"></script>
     <script defer src="assets/scripts/utils/level-db.js?v=1"></script>
     <script defer src="assets/scripts/core/animations.js?v=2"></script>
     <script defer src="assets/scripts/core/triggers.js?v=3"></script>
-    <script defer src="assets/scripts/core/level.js?v=67"></script>
+    <script defer src="assets/scripts/core/level.js?v=69"></script>
     <script defer src="assets/scripts/core/player.js?v=51"></script>
-    <script defer src="assets/scripts/core/audio.js?v=2"></script>
+    <script defer src="assets/scripts/core/audio.js?v=3"></script>
     <script defer src="assets/scripts/core/loading-screen.js?v=8"></script>
-    <script defer src="assets/scripts/core/level-editor.js?v=8"></script>
-    <script defer src="assets/scripts/core/ui-scene.js?v=4"></script>
-    <script defer src="assets/scripts/core/game-scene.js?latest50"></script>
-    <script defer src="assets/scripts/core/main.js?v=6"></script>
+    <script defer src="assets/scripts/core/level-editor.js?v=10"></script>
+    <script defer src="assets/scripts/core/ui-scene.js?v=6"></script>
+    <script defer src="assets/scripts/core/game-scene.js?v=52"></script>
+    <script type="module" src="assets/scripts/platform/integration.mjs"></script>
+    <script defer src="assets/scripts/core/main.js?v=7"></script>
     <script>
         new ResizeObserver(() => {
             window.dispatchEvent(new Event('resize'));
@@ -187,9 +189,6 @@
 </head>
 
 <body>
-    <button id="wd-open" type="button" style="position:fixed;right:10px;top:8px;z-index:99999;background:#101b30ee;color:#c1fb3d;font:bold 13px system-ui;border:1px solid #698543;border-radius:9px;padding:6px 11px;cursor:pointer">▦ Studio</button>
-    <dialog id="wd"></dialog>
-    <script type="module" src="assets/studio/launch.mjs"></script>
 </body>
 
 </html>

@@ -1,7 +1,6 @@
+## Run WEB DASHERS
 
-## Studio upgrade
-
-Run `npm ci` and `npm start`, then open **Studio** in the upper-right corner of the game. See the [migration and compatibility guide](MIGRATION.md) and [extension SDK](SDK.md). The historical feature list below describes the original game.
+Run `npm ci` and `npm run preview`, then open [the game](http://127.0.0.1:3000). Open **Create** for levels and the editor, **Search** for online levels, and **Settings** for Geode, packs, public profiles and graphics. To use the preview's local companion for Geode detection and public GD requests, choose **Settings → Geode → Connect**. See [compatibility and migration](MIGRATION.md) and the [developer API](SDK.md). The historical overview below describes the original game.
 
 > [!NOTE]
 > This project is still in development, and is not yet complete. Please be patient with us as we work on it, and please report any bugs you find to the Discord server (specifically on the #`bug-report` forum) or the Issues page on this repository. Thank you for your support!

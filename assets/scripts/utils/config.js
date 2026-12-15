@@ -63,6 +63,21 @@ window.getGdApiUrl = function (path) {
   return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
 };
 window.fetchGdApi = async function (path, options = {}) {
+  if (localStorage.getItem("wd.connect") === "true" && /^\/(getGJLevels21|downloadGJLevel22|getGJDailyLevel|getGJUserInfo20|getGJSongInfo)\.php$/.test(path)) {
+    const publicQuery = new URLSearchParams(options.body);
+    publicQuery.delete("secret");
+    try {
+      const reply = await fetch("http://127.0.0.1:21909/v1/gd" + path + "?" + publicQuery, {
+        headers: { "X-Web-Dashers": "1" }, credentials: "omit", redirect: "error",
+        signal: options.signal || AbortSignal.timeout(15000)
+      });
+      if (!reply.ok) throw new Error("HTTP " + reply.status);
+      return reply;
+    } catch (error) {
+      if (error.message.startsWith("HTTP ") || options.signal?.aborted) throw error;
+      // An offline companion leaves the existing browser transport available.
+    }
+  }
   const directUrl = window.useDirectInternet ? window.getGdApiUrl(path) : null;
   const proxyBase = (window._gdProxyUrl || "").replace(/\/$/, "");
   const proxyUrl = proxyBase ? `${proxyBase}${path.startsWith("/") ? "" : "/"}${path}` : null;

@@ -1,4 +1,5 @@
 import { item } from './extensions.mjs'
+const integers = new Set(['k1', 'k6', 'k8', 'k16', 'k17', 'k23', 'k42', 'k45', 'k48', 'k50', 'k60'])
 const utf8 = new TextEncoder()
 export function codec(op, value) {
   return new Promise((resolve, reject) => {
@@ -36,9 +37,7 @@ function dictionary(xml) {
       if (!node) {
         const k = doc.createElement(long ? 'key' : 'k')
         k.textContent = key
-        node = doc.createElement(
-          ['k16', 'k17', 'k45', 'k8'].includes(key) ? (long ? 'integer' : 'i') : long ? 'string' : 's',
-        )
+        node = doc.createElement(integers.has(key) ? (long ? 'integer' : 'i') : long ? 'string' : 's')
         dict.append(k, node)
       }
       if (node.childElementCount || !['string', 's', 'i', 'integer'].includes(node.tagName))
@@ -48,7 +47,7 @@ function dictionary(xml) {
     serialize: () => new XMLSerializer().serializeToString(doc),
   }
 }
-function description(value) {
+export function description(value) {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(
       Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)),
@@ -61,7 +60,7 @@ export async function read(bytes, name = 'Untitled') {
   let result = await codec('unpack', bytes)
   let embedded = []
   let xml =
-      '<plist version="1.0" gjver="2.0"><dict><k>kCEK</k><i>4</i><k>k23</k><i>1</i><k>k13</k><t/><k>k50</k><i>51</i></dict></plist>',
+      '<plist version="1.0" gjver="2.0"><dict><k>kCEK</k><i>4</i><k>k21</k><i>2</i><k>k13</k><t/><k>k50</k><i>51</i></dict></plist>',
     meta = { k2: name, k16: '1', k17: '22' },
     encoding = result.encoding,
     format = 'Level string'
@@ -71,6 +70,8 @@ export async function read(bytes, name = 'Untitled') {
     if (Object.keys(project).some((k) => !['webDashers', 'xml', 'items'].includes(k)))
       throw Error('Unsupported project fields. Original file unchanged.')
     embedded = (project.items ?? []).map(item)
+    if (embedded.length > 512 || new Set(embedded.map((x) => x.id)).size !== embedded.length)
+      throw Error('Too many or duplicate item definitions')
     result.data = project.xml
     format = 'WEB DASHERS project'
   }
@@ -80,7 +81,25 @@ export async function read(bytes, name = 'Untitled') {
     if (!d.get('k4')) throw Error('Missing playable data (k4)')
     if (format !== 'WEB DASHERS project') format = encoding === 'UTF-8' ? 'GMD XML' : 'Compressed XML'
     meta = Object.fromEntries(
-      ['k2', 'k3', 'k5', 'k16', 'k17', 'k45', 'k8', 'k50'].map((k) => [k, d.get(k) ?? '']),
+      [
+        'k2',
+        'k3',
+        'k5',
+        'k16',
+        'k17',
+        'k45',
+        'k8',
+        'k50',
+        'k1',
+        'k6',
+        'k23',
+        'k42',
+        'k48',
+        'k60',
+        'kI1',
+        'kI2',
+        'kI3',
+      ].map((k) => [k, d.get(k) ?? '']),
     )
     meta.k3 = description(meta.k3)
     result = await codec('unpack', utf8.encode(d.get('k4')))
@@ -104,13 +123,13 @@ export async function write(level, kind, catalog = []) {
     d.set('k4', await codec('pack', raw(level)))
   for (const [key, value] of Object.entries(level.meta)) {
     if (level.initial[key] === value && (d.get(key) != null || !value)) continue
-    if (['k16', 'k17', 'k45', 'k8'].includes(key) && !/^\d+$/.test(value))
-      throw Error(key + ' must be an integer')
+    if (integers.has(key) && !/^\d+$/.test(value)) throw Error(key + ' must be an integer')
     d.set(
       key,
       key === 'k3' ? btoa(Array.from(utf8.encode(value), (n) => String.fromCharCode(n)).join('')) : value,
     )
   }
+  if (level.edited || !d.get('k48')) d.set('k48', String(level.sorted.length))
   let xml = d.serialize()
   if (kind === 'gdlvl') {
     const root = new DOMParser().parseFromString(xml, 'application/xml').documentElement

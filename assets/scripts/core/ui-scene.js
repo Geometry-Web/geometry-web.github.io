@@ -394,6 +394,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             id: numericId,
             name: lvl.name || "Online Level",
             author: lvl.author || "Unknown",
+            accountId: lvl.accountId,
             customSongID: lvl.customSongID || null,
             officialSong: lvl.officialSong || 0,
             songName: lvl.songName || "Unknown",
@@ -772,7 +773,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         if (!PROXY_BASE) {
           console.warn("Play menu song author: window._gdProxyUrl is not configured");
         } else {
-          fetch(`${PROXY_BASE}/getGJSongInfo.php`, {
+          window.fetchGdApi("/getGJSongInfo.php", {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: `songID=${lvl.customSongID}&secret=Wmfd2893gb7`
@@ -895,10 +896,9 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       }
 
       const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
-      if (!PROXY_BASE) { console.warn("Play online level: window._gdProxyUrl is not configured"); this._showServerErrorPopup(); return false; }
       try {
         hooks.loading?.(true);
-        const res = await fetch(`${PROXY_BASE}/downloadGJLevel22.php`, {
+        const res = await WD.levelFetch("/downloadGJLevel22.php", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: `levelID=${lvl.id}&secret=Wmfd2893gb7`
@@ -935,7 +935,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         const officialSong = parseInt(m["12"]) || 0;
         const customSongID = (m["35"] || "").trim();
         const isCustomSong = !!customSongID && customSongID !== "0";
-        const offset = parseFloat(m["45"] || "0") || 0;
+        const offset = 0; // The audio engine reads kA13 from the loaded level.
 
         if (levelString) {
           try {
@@ -963,7 +963,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           try {
             const audioCtx = this.game.sound.context;
             if (audioCtx.state === "suspended") await audioCtx.resume();
-            const ngRes = await fetch(`${PROXY_BASE}/getGJSongInfo.php`, {
+            const ngRes = await window.fetchGdApi("/getGJSongInfo.php", {
               method: "POST",
               headers: { "Content-Type": "application/x-www-form-urlencoded" },
               body: `songID=${customSongID}&secret=Wmfd2893gb7`
@@ -1001,10 +1001,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     };
     this._duplicateOnlineLevelToEditor = async (lvl) => {
       if (!lvl || !lvl.id) return;
-      const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
-      if (!PROXY_BASE) { console.warn("Duplicate level: window._gdProxyUrl is not configured"); this._showServerErrorPopup(); return; }
       try {
-        const res = await fetch(`${PROXY_BASE}/downloadGJLevel22.php`, {
+        const res = await WD.levelFetch("/downloadGJLevel22.php", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: `levelID=${lvl.id}&secret=Wmfd2893gb7`
@@ -1023,7 +1021,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         const officialSong = parseInt(m["12"]) || 0;
         const customSongID = (m["35"] || "").trim();
         const isCustomSong = !!customSongID && customSongID !== "0";
-        const levelVersion = parseInt(m["16"]) || 1;
+        const levelVersion = parseInt(m["5"]) || 1;
 
         let songName, songId;
         if (isCustomSong) {
@@ -1034,11 +1032,10 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           try { songName = window.allLevels[officialSong][1]; } catch (e) { songName = lvl.songName || "Unknown"; }
         }
 
-        const rawLevels = localStorage.getItem("created_levels");
-        const createdLevels = rawLevels ? JSON.parse(rawLevels) : [];
-
         const newLevel = {
+          creatorId: m["6"], accountId: lvl.accountId,
           levelName: lvl.name || "Unknown",
+          creator: lvl.author || "",
           song: songName,
           songId: songId,
           levelId: lvl.id,
@@ -1046,20 +1043,18 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           levelLength: lvl.length || 0,
           normalBest: 0,
           practiceBest: 0,
-          description: lvl.description || "",
+          description: lvl.description || WD.description(m["3"] || ""),
           version: levelVersion,
           status: "Unverified",
           createdId: this._getNextLocalId()
         };
 
-        createdLevels.push(newLevel);
-        localStorage.setItem("created_levels", JSON.stringify(createdLevels));
+        await WD.addOnlineCopy(this, newLevel);
 
         this._audio.playEffect("build_01");
         this._closePlayMenu(false, () => this._openLevelView(newLevel));
       } catch (err) {
-        console.warn("Failed to duplicate level to editor:", err);
-        this._showServerErrorPopup();
+        WD.problem(err,this);
       }
     };
     this._openEditorMenu = (onCovered = null) => {
@@ -1092,7 +1087,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         const tableY = 85;
 
         const rawData = localStorage.getItem("created_levels");
-        const createdLevels = rawData ? JSON.parse(rawData) : [];
+        const createdLevels = WD.filterLevels(this, rawData ? JSON.parse(rawData) : []);
 
         createdLevels.sort((a, b) => {
             const idA = parseInt(a.createdId.replace("local_", "")) || 0;
@@ -1152,7 +1147,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
                 const bgStripe = this.add.rectangle(centerX, slotY, tableW - 10, spacing, stripeColor, 1);
                 const separator = this.add.rectangle(centerX, slotY + (spacing / 2), tableW - 10, 1, 0x502c16, 1);
-                const nameTxt = this.add.bitmapText(tableX + 31, slotY - 29, "bigFont", level.levelName, 48).setOrigin(0, 0.5);
+                const nameTxt = this.add.bitmapText(tableX + (level.thumbnail ? 140 : 31), slotY - 29, "bigFont", level.levelName, 48).setOrigin(0, 0.5);
                 const revLabel = levelRevisions[level.createdId];
                 const revText = this.add.bitmapText(0, nameTxt.y + 5, "goldFont", revLabel, 20).setOrigin(0, 0.5);
                 const nameMaxW = (tableX + tableW - 145) - nameTxt.x - (revLabel ? revText.width + 10 : 0);
@@ -1174,6 +1169,11 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
                 });
 
                 const rowObjects = [bgStripe, separator, nameTxt, revText, lenIcon, lenTxt, songIcon, songTxt, statusIcon, statusTxt, viewBtn, viewTxt];
+                if (level.thumbnail) rowObjects.push(WD.thumbnail(this,level.thumbnail,tableX + 80,slotY - 29));
+                if(level.collection){
+                  const tag=this.add.bitmapText(viewTxt.x,slotY+43,"goldFont",level.collection,19).setOrigin(.5);
+                  this._fitBitmapText(tag,130);rowObjects.push(tag);
+                }
                 listContainer.add(rowObjects);
                 activeLevelRows.push(...rowObjects);
             });
@@ -1191,7 +1191,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         };
 
         if (createdLevels.length === 0) {
-          container.add(this.add.bitmapText(centerX, tableY + (tableH/2), "bigFont", "Tap New to create a level", 38).setOrigin(0.5));
+          container.add(this.add.bitmapText(centerX, tableY + (tableH/2), "bigFont", this._wdFilter?"No matching levels":"Tap New to create a level", 38).setOrigin(0.5));
         }
         const sideFrame = this.textures.getFrame("GJ_WebSheet", "GJ_table_side_001.png");
         const sideScaleY = tableH / sideFrame.height;
@@ -1274,6 +1274,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
            .setScale(1)
             .setInteractive();
 
+          newBtn.setName("wd-New");
           this._makeBouncyButton(newBtn, 1, () => {
             const rawData = localStorage.getItem("created_levels");
             let createdLevels = rawData ? JSON.parse(rawData) : [];
@@ -1308,18 +1309,20 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         });
         container.add(newBtn);
 
-         const importBtn = this.add.image(newBtnX - 1023, newBtnY - 100, "GJ_GameSheet04", "GJ_importBtn_001.png").setScale(1.05).setInteractive();
+         const importBtn = this.add.image(60, newBtnY - 100, "GJ_GameSheet04", "GJ_importBtn_001.png").setScale(1.05).setInteractive();
           this._makeBouncyButton(importBtn, 1.05, () => {
             this._importGMD();
         });
-        container.add(importBtn);
+        container.add(importBtn.setName("wd-Import"));
 
         const uploadedlvls = this.add.image(newBtnX - 1020, newBtnY + 5, "GJ_GameSheet03", "GJ_myServerBtn_001.png");
         this._applyLockedGray(uploadedlvls);
         container.add(uploadedlvls);
 
         const createdlistsBtn = this.add.image(newBtnX + 8, newBtnY - 112, "GJ_GameSheet03", "GJ_viewListsBtn_001.png").setScale(0.85);
-        this._applyLockedGray(createdlistsBtn);
+        createdlistsBtn.setName("wd-Collections").setInteractive();
+        this._makeBouncyButton(createdlistsBtn, .85, () => WD.collections(this));
+        WD.gameButton(this,container,90,150,this._wdFilter ? "Filtered" : "Find",()=>WD.collections(this),133);
         container.add(createdlistsBtn);
 
         const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_01_001.png")
@@ -1338,191 +1341,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             }
         }];
     };
-    this._importGMD = () => {
-        const fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.accept = '.gmd,.gdlvl';
-
-        fileInput.onchange = (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            const isGdlvl = file.name.toLowerCase().endsWith('.gdlvl');
-
-            const reader = new FileReader();
-            reader.onload = (event) => {
-                try {
-                    const content = isGdlvl ? this._decodeWebLevelStringForGMD(event.target.result) : event.target.result;
-                    const parser = new DOMParser();
-                    const xmlDoc = parser.parseFromString(content, "text/xml");
-                    const keys = xmlDoc.querySelectorAll("key, k");
-
-                    let extracted = {
-                        name: "Imported Level",
-                        data: "",
-                        version: 1,
-                        length: 0,
-                        id: "NA",
-                        desc: "",
-                        officialSongId: 0,
-                        customSongId: 0
-                    };
-
-                    keys.forEach(keyNode => {
-                        const k = keyNode.textContent;
-                        const v = keyNode.nextElementSibling;
-                        if (!v) return;
-                        const val = v.textContent;
-
-                        if (k === "k2") extracted.name = val;
-                        if (k === "k4") extracted.data = val;
-                        if (k === "k1") extracted.id = val;
-                        if (k === "k23") extracted.length = parseInt(val) || 0;
-                        if (k === "k16") extracted.version = parseInt(val) || 1;
-                        if (k === "k8") extracted.officialSongId = parseInt(val) || 0;
-                        if (k === "k45") extracted.customSongId = parseInt(val) || 0;
-                        if (k === "k3") {
-                            try { extracted.desc = atob(val); } catch(e) { extracted.desc = val; }
-                        }
-                    });
-
-                    if (!extracted.data) throw new Error("No level string found.");
-
-                    let finalSongName = "Stereo Madness";
-                    let finalSongId = -1;
-
-                    if (extracted.customSongId > 0) {
-                        finalSongId = extracted.customSongId;
-                        finalSongName = `NG#${extracted.customSongId}`;
-                    } else {
-                        finalSongId = -extracted.officialSongId -1;
-                        try {
-                            finalSongName = window.allLevels[extracted.officialSongId][1];
-                        } catch(e) {
-                            finalSongName = "Unknown";
-                        }
-                    }
-
-                    const rawLevels = localStorage.getItem("created_levels");
-                    let createdLevels = rawLevels ? JSON.parse(rawLevels) : [];
-
-                    const newLevel = {
-                        levelName: extracted.name,
-                        song: finalSongName,
-                        songId: finalSongId,
-                        levelId: (extracted.id === "0" || !extracted.id) ? "NA" : extracted.id,
-                        levelString: extracted.data,
-                        levelLength: extracted.length,
-                        normalBest: 0,
-                        practiceBest: 0,
-                        description: extracted.desc || "",
-                        version: extracted.version,
-                        status: "Unverified",
-                        createdId: this._getNextLocalId()
-                    };
-
-                    createdLevels.push(newLevel);
-                    localStorage.setItem("created_levels", JSON.stringify(createdLevels));
-
-                    this._closeEditorMenu(false, () => this._openLevelView(newLevel));
-
-                } catch (err) {
-                    console.error("GMD Import Error:", err);
-                    alert("Failed to parse .gmd: " + err.message);
-                }
-            };
-            reader.readAsText(file);
-        };
-
-        fileInput.click();
-    };
-    this._escapeXml = (value) => {
-        return String(value ?? "")
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&apos;");
-    };
-    this._decodeWebLevelStringForGMD = (levelString) => {
-        if (!levelString) return "";
-        try {
-            let base64 = String(levelString)
-                .trim()
-                .replace(/-/g, "+")
-                .replace(/_/g, "/");
-
-            while (base64.length % 4 !== 0) {
-                base64 += "=";
-            }
-            const binary = atob(base64);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) {
-                bytes[i] = binary.charCodeAt(i);
-            }
-            return pako.inflate(bytes, { to: "string" });
-        } catch (err) {
-            console.warn("Why the fuck didnt it work", err);
-            return String(levelString);
-        }
-    };
-    this._exportGMD = (level) => {
-        const encodedDesc = btoa(unescape(encodeURIComponent(level.description || "")));
-        const authorName = "Web Dashers";
-        const officialSong = level.songId < 0 ? Math.abs(level.songId) : 0;
-        const customSong = level.songId > 0 ? level.songId : 0;
-        const rawLevelData = this._decodeWebLevelStringForGMD(level.levelString);
-        const safeName = this._escapeXml(level.levelName || "Unnamed");
-        const safeDesc = this._escapeXml(encodedDesc);
-        const safeAuthor = this._escapeXml(authorName);
-        const safeLevelData = this._escapeXml(rawLevelData);
-
-        let xml = "";
-        xml += '<?xml version="1.0"?>';
-        xml += '<plist version="1.0" gjver="2.0">';
-        xml += '<dict>';
-        xml += '<k>kCEK</k><i>4</i>';
-        xml += `<k>k1</k><i>${
-            level.levelId && level.levelId !== "NA"
-                ? String(level.levelId).replace(/\D/g, "")
-                : 0
-        }</i>`;
-        xml += `<k>k2</k><s>${safeName}</s>`;
-        xml += `<k>k3</k><s>${safeDesc}</s>`;
-        xml += `<k>k4</k><s>${safeLevelData}</s>`;
-        xml += `<k>k5</k><s>${safeAuthor}</s>`;
-        xml += `<k>k8</k><i>${officialSong - 1}</i>`;
-        xml += `<k>k45</k><i>${customSong}</i>`;
-        xml += `<k>k16</k><i>${level.version || 1}</i>`;
-        xml += `<k>k18</k><i>${level.levelLength || 0}</i>`;
-        xml += `<k>k23</k><i>${level.levelLength || 0}</i>`;
-        xml += '<k>k13</k><t/>';
-        xml += '<k>k21</k><i>2</i>';
-        xml += '<k>k50</k><i>47</i>';
-        xml += '<k>k101</k><s>0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0</s>';
-        xml += '<k>kI1</k><r>0</r>';
-        xml += '<k>kI2</k><r>0</r>';
-        xml += '<k>kI3</k><r>0.1</r>';
-        xml += '<k>kI6</k><d>';
-        xml += '<k>0</k><s>0</s><k>1</k><s>0</s><k>2</k><s>0</s><k>3</k><s>0</s>';
-        xml += '<k>4</k><s>0</s><k>5</k><s>0</s><k>6</k><s>0</s><k>7</k><s>0</s>';
-        xml += '<k>8</k><s>0</s><k>9</k><s>0</s><k>10</k><s>0</s><k>11</k><s>0</s>';
-        xml += '<k>12</k><s>0</s><k>13</k><s>0</s>';
-        xml += '</d>';
-        xml += '</dict>';
-        xml += '</plist>';
-
-        const blob = new Blob([xml], { type: "text/xml" });
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        const fileName = `${String(level.levelName || "Unnamed").replace(/[^a-z0-9]/gi, "_")}.gmd`;
-
-        link.href = url;
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        window.URL.revokeObjectURL(url);
-    };
+    this._importGMD = () => WD.pickLevel(this);
+    this._exportGMD = level => WD.run(this, () => WD.details(this, level, true));
     this._getNextLocalId = () => {
         const rawData = localStorage.getItem("created_levels");
         const levels = rawData ? JSON.parse(rawData) : [];
@@ -1556,6 +1376,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
  let levels = rawData ? JSON.parse(rawData) : [];
  levels = levels.filter(l => l.createdId !== level.createdId);
  localStorage.setItem("created_levels", JSON.stringify(levels));
+ WD.forget(level).catch(console.warn);
  cleanup();
  this._openEditorMenu();
  };
@@ -1687,7 +1508,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
  const btnY = sh * 0.58;
  const editBtn = this.add.image(centerX - 220, btnY, "GJ_GameSheet03", "GJ_editBtn_001.png").setInteractive().setScale(1.1);
- this._makeBouncyButton(editBtn, 1.1, () => { cleanup(); this._startCreatedLevel(level, true); });
+ editBtn.setName("wd-Edit");
+ this._makeBouncyButton(editBtn, 1.1, () => WD.run(this,()=>this._startCreatedLevel(level, true,cleanup)));
  const playBtn = this.add.image(centerX, btnY, "GJ_GameSheet03", "GJ_playBtn2_001.png").setInteractive().setScale(1.1);
  let playBtnLoading = false;
  this._makeBouncyButton(playBtn, 1.1, async () => {
@@ -1701,7 +1523,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
  try {
  started = await this._startCreatedLevel(level, false, cleanup);
  } catch (err) {
- console.warn("Failed to start saved level", err);
+ WD.problem(err,this);
  }
 
  if (!started && playBtn.scene) {
@@ -1713,15 +1535,23 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
  const shareBtn = this.add.image(centerX + 220, btnY, "GJ_GameSheet03", "GJ_shareBtn_001.png").setInteractive().setScale(1.1);
  this._applyLockedGray(shareBtn);
  const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_01_001.png").setFlipX(true).setFlipY(true).setRotation(Math.PI).setInteractive();
+ backBtn.setName("wd-Back");
  this._makeBouncyButton(backBtn, 1, () => { this._closeLevelView(); });
  const deleteBtn = this.add.image(sw - 60, 55, "GJ_GameSheet03", "GJ_deleteBtn_001.png").setInteractive().setScale(1);
  this._makeBouncyButton(deleteBtn, 1, () => { deleteLevel(); });
  const exportBtn = this.add.image(centerX - 505, btnY - 67, "GJ_GameSheet04", "GJ_exportBtn_001.png").setInteractive().setScale(1);
+ exportBtn.setName("wd-Export");
  this._makeBouncyButton(exportBtn, 1, () => { this._exportGMD(level); });
  const copyBtn = this.add.image(centerX - 505, btnY - 132, "GJ_GameSheet03", "GJ_duplicateBtn_001.png").setInteractive().setScale(0.60);
- this._applyLockedGray(copyBtn);
+ copyBtn.setName("wd-Duplicate");
+ this._makeBouncyButton(copyBtn, .60, () => WD.run(this, async () => {
+   const copy = await WD.duplicate(this, level);
+   cleanup();
+   this._openLevelView(copy);
+ }));
  const configBtn = this.add.image(centerX - 505, btnY - 200, "GJ_GameSheet03", "sideBtn_config_001.png").setInteractive();
- this._applyLockedGray(configBtn);
+ configBtn.setName("wd-Details");
+ this._makeBouncyButton(configBtn,1,()=>WD.run(this,()=>WD.details(this,level)));
  const deathsBtn = this.add.image(centerX - 505, btnY - 0, "GJ_GameSheet04", "sideBtn_death_001.png").setInteractive();
  this._makeBouncyButton(deathsBtn, 1, () => {this.openDeathStats(level);});
  this._applyLockedGray(deathsBtn);
@@ -1746,13 +1576,14 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
  }
  const statusLabel = this.add.bitmapText(centerX + 245, footerY, "bigFont", level.status, 33).setOrigin(0, 0.5).setDepth(152);
  const versionText = this.add.bitmapText(centerX - 180, subFooterY, "goldFont", `Version: ${level.version || 1}`, 30).setOrigin(0.5).setDepth(152);
+ this._wdVersionText=versionText;
  const idText = this.add.bitmapText(centerX + 180, subFooterY, "goldFont", `ID: ${level.levelId || "na"}`, 30).setOrigin(0.5).setDepth(152);
 
  container.add([nameBox, titleText, titleCursor, descBox, descText, descCursor, playBtn, editBtn, shareBtn, backBtn, deleteBtn, lengthIcon, lengthLabel, songIcon, songLabel, statusIcon, statusLabel, versionText, idText, cornerBR, cornerBL, exportBtn, copyBtn, infoBtn, configBtn, settingsBtn, deathsBtn]);
  };
  this._startCreatedLevel = async (level, isEditor, onBeforeRestart = null) => {
         const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
-        window._onlineLevelString = level.levelString;
+        window._onlineLevelString = await WD.prepare(this,level);
         window._onlineLevelName = level.levelName;
         window._onlineLevelId = level.createdId;
         if (!isEditor) {
@@ -1772,7 +1603,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             level.createdId,
             ["Local", "SongAuthor"]
         ];
-        if (level.songId < 0){
+        if (level.songId < 0 && window.allLevels[Math.abs(level.songId)-1]){
           window.currentlevel[0] = window.allLevels[Math.abs(level.songId) - 1][0];
           window.currentlevel[3] = ["Local", window.allLevels[Math.abs(level.songId) - 1][3]]
         } else {
@@ -1782,7 +1613,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
           if (PROXY_BASE && songId > 0) {
               try {
-                  const ngRes = await fetch(`${PROXY_BASE}/getGJSongInfo.php`, {
+                  const ngRes = await window.fetchGdApi("/getGJSongInfo.php", {
                       method: "POST",
                       headers: { "Content-Type": "application/x-www-form-urlencoded" },
                       body: `songID=${songId}&secret=Wmfd2893gb7`
@@ -1892,7 +1723,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
       const innerBtn2 = this.add.image(innerBtnX + 137, innerBtnY, "GJ_GameSheet03", "GJ_longBtn05_001.png")
         .setScrollFactor(0).setDepth(105).setOrigin(0.5, 0.5).setInteractive();
-      this._makeBouncyButton(innerBtn2, 1, () => {});
+      innerBtn2.setName("wd-Profile");
+      this._makeBouncyButton(innerBtn2, 1, () => {_blurInput(); WD.account(this,inputText);});
       const innerBtn1 = this.add.image(innerBtnX + 47, innerBtnY, "GJ_GameSheet03", "GJ_longBtn06_001.png")
         .setScrollFactor(0).setDepth(105).setOrigin(0.5, 0.5).setInteractive();
       this._makeBouncyButton(innerBtn1, 1, () => { _doSearch(); });
@@ -2275,12 +2107,13 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       gfx.fillStyle(extraPanelColor, panelAlpha);
       gfx.fillRoundedRect(panelLeft, extraPanelY, panelW, extraPanelH, panelRadius);
 
-      const extraComingSoon = this.add.bitmapText(sw / 2, extraPanelY + extraPanelH / 2, "bigFont", "Coming Soon!", 42)
-        .setScrollFactor(0).setDepth(105).setOrigin(0.5, 0.5).setTint(0xadd8e6).setAlpha(0.75);
-
+      const localActions = this.add.container(sw/2,extraPanelY+extraPanelH/2).setScrollFactor(0).setDepth(105);
+      WD.gameButton(this,localActions,-225,0,"My Levels",()=>{_blurInput();WD.collections(this,inputText)},202);
+      WD.gameButton(this,localActions,0,0,"Import",()=>{_blurInput();WD.pickLevel(this)},202);
+      WD.gameButton(this,localActions,225,0,"Featured",()=>{_blurInput();this._openOnlineLevelsScene({type:6},()=>this._closeSearchMenu(true))},202);
       this._searchOverlayObjects.push(gfx, qsLabel, filtersLabel, cornerBR, cornerBL,
         placeholderLabel, typedLabel, inputCursor, inputHitZone, innerBtn1, innerBtn2, innerBtn3,
-        extraComingSoon);
+        localActions);
 
       let _loading = false;
       const _diffFilterCodeMap = [-1, 1, 2, 3, 4, 5, -2, -3];
@@ -2323,10 +2156,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         this._openOnlineLevelsScene(searchParams, () => this._closeSearchMenu(true));
       };
       const _doSearchInner = async (levelId) => {
-        const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
-        if (!PROXY_BASE) { console.warn("Level search: window._gdProxyUrl is not configured"); this._showServerErrorPopup(); return; }
         const formBody = `levelID=${levelId}&secret=Wmfd2893gb7`;
-        const res = await fetch(`${PROXY_BASE}/downloadGJLevel22.php`, {
+        const res = await WD.levelFetch("/downloadGJLevel22.php", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: formBody
@@ -2348,18 +2179,17 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
           id: lvlMap["1"] || levelId,
           title: (lvlMap["2"] || "Online Level").trim(),
-          description: lvlMap["3"] ? atob(lvlMap["3"].replace(/-/g, '+').replace(/_/g, '/')) : "",
+          description: WD.description(lvlMap["3"] || ""),
           string: lvlMap["4"] || null,
           version: parseInt(lvlMap["5"]) || 1,
 
           playerID: lvlMap["6"] || null,
-          accountID: lvlMap["57"] || null,
+          accountID: null,
 
           officialSong: lvlMap["12"] || "0",
           customSongID: (lvlMap["35"] || "").trim(),
           isCustomSong: !!(lvlMap["35"] || "").trim() && (lvlMap["35"] || "").trim() !== "0",
           isLibrarySong: !!(lvlMap["35"] || "").trim() && (lvlMap["35"] || "").trim() !== "0" && parseInt((lvlMap["35"] || "").trim()) >= 1000000,
-          offset: parseFloat(lvlMap["45"] || "0") || 0,
 
           difficulty: (() => {
             const isDemon = parseInt(lvlMap["17"]) === 1;
@@ -2379,13 +2209,11 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             return Math.min(5, Math.max(0, Math.round((parseInt(lvlMap["9"]) || 0) / 10)));
           })(),
           stars: parseInt(lvlMap["18"]) || 0,
-          diamonds: parseInt(lvlMap["46"]) || 0,
-          orbs: parseInt(lvlMap["48"]) || 0,
           length: parseInt(lvlMap["15"]) || 0,
           featured: (parseInt(lvlMap["19"]) || 0) > 0,
           epic: parseInt(lvlMap["42"]) || 0,
           gameVersion: parseInt(lvlMap["13"]) || 22,
-          binaryVersion: parseInt(lvlMap["52"]) || 0,
+          songIDs: (lvlMap["52"] || "").split(",").filter(Boolean),
 
           downloads: parseInt(lvlMap["10"]) || 0,
           likes: parseInt(lvlMap["14"]) || 0,
@@ -2405,14 +2233,9 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           ? ("Song #" + levelData.customSongID)
           : (window.allLevels && window.allLevels[levelData.officialSong] ? window.allLevels[levelData.officialSong][1] : "Unknown");
         try {
-          const infoRes = await fetch(`https://gdbrowser.com/api/level/${levelData.id}`);
-          if (infoRes.ok) {
-            const infoData = await infoRes.json();
-            if (infoData) {
-              if (infoData.author) authorName = infoData.author;
-              if (infoData.songName) songNameForCell = infoData.songName;
-            }
-          }
+          const match=(await WD.request(false,{type:0,str:levelData.id,page:0})).levels.find(x=>x[1]===levelData.id);
+          if(match?.creator)authorName=match.creator;
+          if(match?.accountId)levelData.accountId=match.accountId;
         } catch (_e) {}
 
         const cellData = {
@@ -2438,7 +2261,11 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         const loadingText = this.add.bitmapText(sw / 2, sh / 2, "bigFont", "Loading level...", 30)
           .setScrollFactor(0).setDepth(1001).setOrigin(0.5);
         this._searchOverlayObjects.push(loadingBg, loadingText);
-        _doSearchInner(window.levelID);
+        _doSearchInner(window.levelID).catch(error => {
+          loadingBg.setVisible(false);
+          loadingText.setVisible(false);
+          this._showServerErrorPopup(error.message);
+        });
       }
       this._searchHtmlInput = htmlInput;
       this._searchInputResizeFn = _repositionInput;
@@ -6343,7 +6170,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     const icon = this.add.image(-W / 2 + 60, -2, "GJ_GameSheet03", "exMark_001.png");
     icon.setScale(80 / Math.max(icon.width, icon.height));
     const title = this.add.bitmapText(-105, -26, "goldFont", "Server Error", 30).setOrigin(0, 0.5);
-    const body = this.add.text(-105, 14, message || "The servers quota has been reached\nfor today. Please try again later.", { // DO YOU UNDERSTAND NOW? DO YOU? DO YOU? STOP MAKING ISSUES ABOUT THE SERVERS NOT WORKING IN THE DISCORD AND GITHUB - SINCERELY, ROOOOOHNANIS
+    const body = this.add.text(-105, 14, message || WD.status.message || "Service unavailable", {
       fontFamily: "Arial",
       fontSize: "18px",
       color: "#ffffff"
@@ -6983,24 +6810,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     }
   }
   async _fetchSpecialLevel(CFG) {
-    const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
-    if (!PROXY_BASE) throw new Error("no proxy configured");
-    const post = async (path, body) => {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 12000);
-      try {
-        const res = await fetch(`${PROXY_BASE}/${path}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body,
-          signal: ctrl.signal
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return await res.text();
-      } finally {
-        clearTimeout(timer);
-      }
-    };
+    const post = (path, body) => WD.publicData("/"+path,body);
     const parseKV = (str, sep) => {
       const p = str.split(sep), o = {};
       for (let i = 0; i + 1 < p.length; i += 2) o[p[i]] = p[i + 1];
@@ -7030,8 +6840,6 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         likes: parseInt(m["14"]) || 0,
         length: parseInt(m["15"]) || 0,
         stars: parseInt(m["18"]) || 0,
-        diamonds: parseInt(m["46"]) || 0,
-        orbs: parseInt(m["48"]) || 0,
         coins: parseInt(m["37"]) || 0,
         coinsVerified: m["38"] === "1",
         customSongID: isCustomSong ? customSongID : null,
@@ -10058,12 +9866,13 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
         const tint = isActive ? 0xffffff : 0x666666;
         const btn9 = this.add.nineslice(0, 0, "GJ_button01", null, btnW, _sBtnH, _sBtnBorder, _sBtnBorder, _sBtnBorder, _sBtnBorder).setOrigin(0.5).setTint(tint);
         grp.add(btn9);
-        const fontSize = label === "How To Play" ? 41 : 50;
+        const fontSize = label === "How To Play" ? 30 : 44;
         const lbl = this.add.bitmapText(0, -5, "goldFont", label, fontSize).setOrigin(0.5, 0.5);
+        this._fitBitmapText(lbl,btnW-20);
         if (!isActive) lbl.setTint(0x666666);
         grp.add(lbl);
         if (isActive && action) {
-            const hitZone = this.add.zone(0, 0, btnW, _sBtnH).setInteractive();
+            const hitZone = this.add.zone(0, 0, btnW, _sBtnH).setInteractive().setName("wd-"+label);
             grp.add(hitZone);
             const baseScale = 1;
             const pressedScale = baseScale * 1.26;
@@ -10092,10 +9901,12 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
         return grp;
     };
 
-    _makeSettingsBtn(_sColL, _sRow1Y, "Account", _sBtnW2, false, null);
-    _makeSettingsBtn(_sColR, _sRow1Y, "How To Play", _sBtnW2, true, () => { this._buildHowToPlayPopup(); });
-    _makeSettingsBtn(_sColL, _sRow2Y, "Options", _sBtnW2, true, () => { this._buildSettingsPopup(); });
-    _makeSettingsBtn(_sColR, _sRow2Y, "Graphics", _sBtnW2, false, null);
+    _makeSettingsBtn(_sCol3L, _sRow1Y, "Account", _sBtnW3, true, () => WD.account(this));
+    _makeSettingsBtn(_sCol3M, _sRow1Y, "How To Play", _sBtnW3, true, () => { this._buildHowToPlayPopup(); });
+    _makeSettingsBtn(_sCol3L, _sRow2Y, "Options", _sBtnW3, true, () => { this._buildSettingsPopup(); });
+    _makeSettingsBtn(_sCol3M, _sRow2Y, "Graphics", _sBtnW3, true, () => WD.graphics(this));
+    _makeSettingsBtn(_sCol3R, _sRow1Y, "Geode", _sBtnW3, true, () => WD.geode(this));
+    _makeSettingsBtn(_sCol3R, _sRow2Y, "Packs", _sBtnW3, true, () => WD.manage(this));
     _makeSettingsBtn(_sCol3L, _sRow3Y, "Rate", _sBtnW3, true, () => { this._redirectRate(); });
     _makeSettingsBtn(_sCol3M, _sRow3Y, "Songs", _sBtnW3, true, () => { this._hideSettingsScreen(() => this.time.delayedCall(150, () => this._buildsongspopup())); });
     _makeSettingsBtn(_sCol3R, _sRow3Y, "Help", _sBtnW3, true, () => { this._hideSettingsScreen(() => this.time.delayedCall(150, () => this._buildhelppopup())); });
@@ -10749,7 +10560,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       }
     };
 
-    const addRow = () => { _rowCount++; _redrawStripes(); };
+    const addRow = (count = 1) => { _rowCount += count; _redrawStripes(); };
     const clearRows = () => { _rowCount = 0; _redrawStripes(); };
     const sideFrame = this.textures.getFrame("GJ_WebSheet", "GJ_table_side_001.png");
     const sideScaleY = sideFrame ? panelH / sideFrame.height : 1;
@@ -10909,7 +10720,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     let _knownMaxPages = 1;
     const cache = {};
     const _processedCache = {};
-    let activeCellObjs = [];
+    const visibleRows = new Map();
     let _loading = false;
     let scrollOffsetY = 0;
     // wip
@@ -10967,7 +10778,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       const rx = listLeft;
       const boundaryTop = _panelBoundaryTop;
       const boundaryBottom = _panelBoundaryBottom;
-      if (rowIdx > 0 && rowY >= boundaryTop && rowY <= boundaryBottom) {
+      if (rowIdx > 0) {
         const div = this.add.rectangle(rx + panelW / 2, rowY, panelW - 10, 1.5, 0x000000, 0.6)
           .setScrollFactor(0).setDepth(203).setOrigin(0.5, 0.5);
         div.setMask(_panelMask);
@@ -11034,6 +10845,12 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       this._fitBitmapText(authorText, _maxTextWidth);
       authorText.setMask(_panelMask);
       cellObjs.push(authorText);
+      if (Number(levelData.accountId) > 0) {
+        authorText.setInteractive({useHandCursor:true}).on("pointerup", pointer => {
+          if (pointer.y < boundaryTop || pointer.y > boundaryBottom || Math.abs(pointer.downY - pointer.y) > 5) return;
+          WD.account(this, levelData.accountId, true);
+        });
+      }
       const _isOfficialSong = _officialGDSongs.includes(levelData.songName);
       const songText = this.add.bitmapText(nameX, rowCenterY + 28, "bigFont", levelData.songName || "", 28)
         .setScrollFactor(0).setDepth(204).setOrigin(0, 0.5).setTint(_isOfficialSong ? 0x00d6ff : 0xff79ff);
@@ -11066,7 +10883,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       const _rowBtnLabelSize = _hasViewedLevel ? 40 : 30;
       const btn9 = this.add.nineslice(btnX, rowCenterY, _rowBtnFrame, null, 140, 60, 20, 20, 20, 20)
         .setScrollFactor(0).setDepth(206).setOrigin(0.5).setInteractive();
-      btn9.setMask(_panelMask);
+      btn9.setMask(_panelMask).setName("wd-result-"+levelData.id);
       const btnLbl = this.add.bitmapText(btnX - 2, rowCenterY - 4, "bigFont", _rowBtnLabel, _rowBtnLabelSize)
         .setScrollFactor(0).setDepth(207).setOrigin(0.5);
       btnLbl.setMask(_panelMask);
@@ -11074,7 +10891,8 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
 
       const _btnTargets = [btn9, btnLbl];
       const _baseScale = 1, _pressScale = 1.26;
-      btn9.on("pointerdown", () => {
+      btn9.on("pointerdown", pointer => {
+        if (pointer.y < boundaryTop || pointer.y > boundaryBottom) return;
         btn9._pressed = true;
         this.tweens.killTweensOf(_btnTargets, "scale");
         this.tweens.add({ targets: _btnTargets, scale: _pressScale, duration: 300, ease: "Bounce.Out" });
@@ -11086,12 +10904,13 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
           this.tweens.add({ targets: _btnTargets, scale: _baseScale, duration: 400, ease: "Bounce.Out" });
         }
       });
-      btn9.on("pointerup", () => {
+      btn9.on("pointerup", pointer => {
         if (!btn9._pressed) return;
         btn9._pressed = false;
         this.tweens.killTweensOf(_btnTargets);
         btn9.setScale(_baseScale);
         btnLbl.setScale(_baseScale);
+        if (pointer.y < boundaryTop || pointer.y > boundaryBottom || Math.abs(pointer.downY - pointer.y) > 5) return;
         window._selectedLevelData = levelData;
         closeOverlay(false, () => {
           this._onlineLevelsOverlay = null;
@@ -11107,12 +10926,33 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       for (let i = 0; i + 1 < p.length; i += 2) m[p[i]] = p[i + 1];
       return m;
     };
+    // Reuse sprites until their row leaves the visible portion of the list.
+    const removeRow = index => {
+      for (const child of visibleRows.get(index)) child.destroy();
+      visibleRows.delete(index);
+    };
+    const renderWindow = () => {
+      const first = Math.max(0, Math.floor(scrollOffsetY / 180));
+      const end = Math.min(_lastLevelData.length, Math.ceil((scrollOffsetY + _panelBoundaryBottom - _panelBoundaryTop) / 180));
+      for (const index of visibleRows.keys()) if (index < first || index >= end) removeRow(index);
+      for (let i = first; i < end; i++) {
+        if (!visibleRows.has(i)) {
+          const children = _buildLevelCell(_lastLevelData[i], i);
+          for (const child of children) child._rowY = child.y + scrollOffsetY;
+          visibleRows.set(i, children);
+        } else {
+          for (const child of visibleRows.get(i)) child.y = child._rowY - scrollOffsetY;
+        }
+      }
+    };
     const _setPage = async (page) => {
       if (_loading) return;
       _loading = true;
       currentPage = page;
-      for (const o of activeCellObjs) if (o && o.destroy) o.destroy();
-      activeCellObjs = [];
+      for (const index of visibleRows.keys()) removeRow(index);
+      _lastLevelData = [];
+      _lastLevelStrs = null;
+      bounceBackTween?.stop();
       clearRows();
       if (this._featuredPageUpdate) {
         this._featuredPageUpdate(page);
@@ -11133,33 +10973,13 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       try {
         let response = cache[page];
         if (!response) {
-          const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
-          if (!PROXY_BASE) throw new Error("no proxy configured");
-          const body = Object.entries({ secret: "Wmfd2893gb7", page, ...params })
-            .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
-          let retryCount = 0;
-          const maxRetries = 3;
-          let res;
-          while (retryCount < maxRetries) {
-            res = await fetch(`${PROXY_BASE}/getGJLevels21.php`, {
-              method: "POST",
-              headers: { "Content-Type": "application/x-www-form-urlencoded" },
-              body
-            });
-
-            if (res.status === 429) {
-              retryCount++;
-              if (retryCount >= maxRetries) {
-                throw new Error(`rate limited after ${maxRetries} retries`);
-              }
-              await new Promise(resolve => setTimeout(resolve, 1000 * Math.pow(2, retryCount)));
-              continue;
-            }
-            break;
+          response = await WD.publicData("/getGJLevels21.php",{page,...params},true);
+          if (!spinSprite.scene || this._onlineLevelsOverlay !== shell.overlay) return;
+          if (Object.keys(cache).length >= 12) {
+            const evict = Object.keys(cache)[0];
+            delete cache[evict];
+            delete _processedCache[evict];
           }
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          response = await res.text();
-          if (!response || response === "-1") throw new Error("no results");
           cache[page] = response;
         }
         spinSprite.setVisible(false);
@@ -11173,9 +10993,10 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
         const songStrs = (sections[2] || "").split("~:~").filter(Boolean);
         const pageInfo = (sections[3] || "0:0:10").split(":");
 
-        const playerMap = {};
+        const playerMap = {}, accountMap = {};
         for (const ps of playerStrs) {
           const p = ps.split(":");
+          if (p[2]) accountMap[p[0]] = p[2];
           if (p.length >= 2) playerMap[p[0]] = p[1];
         }
         const songMap = {};
@@ -11188,8 +11009,8 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
         const offset = parseInt(pageInfo[1]) || 0;
         const count = parseInt(pageInfo[2]) || 10;
         const start = offset + 1;
-        const end = count * (page + 1);
-        pageLbl.setText(`${start} to ${end} of ${total}`);
+        const end = Math.min(total,offset + levelStrs.length);
+        pageLbl.setText((WD.status.message.includes("Saved results") ? "Saved • " : "") + `${start} to ${end} of ${total}`);
         const maxPages = Math.ceil(total / count);
         _knownMaxPages = Math.max(1, maxPages);
         const hasNextPage = (page + 1) < maxPages;
@@ -11199,11 +11020,8 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
         _lastLevelStrs = levelStrs;
         if (_processedCache[page]) {
           _lastLevelData = _processedCache[page];
-          _lastLevelData.forEach((levelData, idx) => {
-            const cellObjs = _buildLevelCell(levelData, idx);
-            activeCellObjs.push(...cellObjs);
-            addRow();
-          });
+          addRow(_lastLevelData.length);
+          renderWindow();
           spinSprite.setVisible(false);
           refreshBtn.setVisible(true);
           pageLbl.setVisible(true);
@@ -11237,6 +11055,8 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
           return {
             id: m["1"] || null,
             name: m["2"] || "Unknown",
+            accountId: accountMap[m["6"]],
+            officialSong: parseInt(m["12"],10) || 0,
             author: playerMap[m["6"]] || ("Player " + (m["6"] || "?")),
             difficulty: diffIdx,
             downloads: parseInt(m["10"]) || 0,
@@ -11246,34 +11066,23 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
             coins: parseInt(m["37"]) || 0,
             coinsVerified: m["38"] === "1",
             customSongID: (m["35"] && m["35"] !== "0") ? m["35"] : null,
-            songName: m["35"]
+            songName: +m["35"]>0
               ? (songMap[m["35"]] || ("Song #" + m["35"]))
-              : ("Song #" + (m["12"] || "0")),
+              : (window.allLevels?.[+m["12"]]?.[1] || "Track "+(m["12"]||"0")),
             featureScore: parseInt(m["19"]) || 0,
             featured: (parseInt(m["19"]) || 0) > 0,
             epic: parseInt(m["42"]) || 0
           };
         });
-        const _officialEntries = _lastLevelData.filter(ld => !ld.customSongID && ld.id);
-        if (_officialEntries.length > 0) {
-          await Promise.all(_officialEntries.map(ld => {
-            return fetch(`https://gdbrowser.com/api/level/${ld.id}`)
-              .then(r => r.ok ? r.json() : null)
-              .then(data => { if (data && data.songName) ld.songName = data.songName; })
-              .catch(() => {});
-          }));
-        }
         _processedCache[page] = _lastLevelData;
-        _lastLevelData.forEach((levelData, idx) => {
-          const cellObjs = _buildLevelCell(levelData, idx);
-          activeCellObjs.push(...cellObjs);
-          addRow();
-        });
+        addRow(_lastLevelData.length);
+        renderWindow();
 
       } catch (err) {
+        if (!spinSprite.scene || this._onlineLevelsOverlay !== shell.overlay) return;
         spinSprite.setVisible(false);
         refreshBtn.setVisible(true);
-        if (!(err && err.message === "no results")) this._showServerErrorPopup();
+        this._showServerErrorPopup(err.message);
       }
       _loading = false;
     };
@@ -11289,12 +11098,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       const newScrollOffset = Math.max(0, Math.min(scrollOffsetY + deltaY * 0.5, maxScroll));
       if (newScrollOffset !== scrollOffsetY) {
         scrollOffsetY = newScrollOffset;
-        for (const o of activeCellObjs) if (o && o.destroy) o.destroy();
-        activeCellObjs = [];
-        if (_lastLevelData) _lastLevelData.forEach((levelData, idx) => {
-          const cellObjs = _buildLevelCell(levelData, idx);
-          activeCellObjs.push(...cellObjs);
-        });
+        renderWindow();
 
         redrawStripes(scrollOffsetY);
       }
@@ -11332,12 +11136,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       }
       if (newScrollOffset !== scrollOffsetY) {
         scrollOffsetY = newScrollOffset;
-        for (const o of activeCellObjs) if (o && o.destroy) o.destroy();
-        activeCellObjs = [];
-        if (_lastLevelData) _lastLevelData.forEach((levelData, idx) => {
-          const cellObjs = _buildLevelCell(levelData, idx);
-          activeCellObjs.push(...cellObjs);
-        });
+        renderWindow();
         redrawStripes(scrollOffsetY);
       }
     };
@@ -11363,12 +11162,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
           },
           onUpdate: () => {
             scrollOffsetY = bounceBackTween.targets[0].scrollOffset;
-            for (const o of activeCellObjs) if (o && o.destroy) o.destroy();
-            activeCellObjs = [];
-            if (_lastLevelData) _lastLevelData.forEach((levelData, idx) => {
-              const cellObjs = _buildLevelCell(levelData, idx);
-              activeCellObjs.push(...cellObjs);
-            });
+            renderWindow();
 
             redrawStripes(scrollOffsetY);
           },
@@ -11387,8 +11181,10 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     objects.push({ destroy: () => this.input.off('pointermove', onDragMove) });
     objects.push({ destroy: () => this.input.off('pointerup', onDragEnd) });
     objects.push({ destroy: () => {
-      for (const o of activeCellObjs) if (o && o.destroy) o.destroy();
-      activeCellObjs = [];
+      for (const index of visibleRows.keys()) removeRow(index);
+      _lastLevelData = [];
+      _lastLevelStrs = null;
+      bounceBackTween?.stop();
     }});
 
     _setPage(0);
