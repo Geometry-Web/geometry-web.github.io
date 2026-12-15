@@ -917,26 +917,6 @@ class GameScene extends UIScene {
     this.game.registry.remove("fadeInFromBlack");
     this.cameras.main.fadeIn(400, 0, 0, 0);
   }
-  if (this._menuActive && !window._newsAutoOpened && !new URLSearchParams(window.location.search).has("id")) {
-    window._newsAutoOpened = true;
-    this._buildNewsPopup();
-    const updateNoticeVersion = (this._newsPages?.[0]?.title || "News").trim();
-    const seenUpdateVersion = localStorage.getItem("gd_yayy_update_notice_version");
-    if (seenUpdateVersion !== updateNoticeVersion) {
-      localStorage.setItem("gd_yayy_update_notice_version", updateNoticeVersion);
-      const updateNotice = this.add.bitmapText(screenWidth / 2, -40, "goldFont", "yayy update", 42)
-         .setOrigin(0.5)
-          .setScrollFactor(0)
-          .setDepth(1100);
-        this.tweens.add({
-          targets: updateNotice,
-          y: screenHeight + 50,
-          duration: 3000,
-          ease: "Linear",
-          onComplete: () => updateNotice.destroy()
-        });
-      }
-    }
   }
   _parseLevelColors(levelId) {
     const LEVEL_COLORS = [
@@ -1340,7 +1320,7 @@ class GameScene extends UIScene {
         this._creatorBtn = null;
       });
     }
-    _dismiss(this._robLogo, { y: screenHeight + (this._robLogo ? this._robLogo.height : 0), duration: 300, ease: "Quad.In" }, () => {
+    _dismiss(this._robLogo, { y: screenHeight + (this._robLogo ? this._robLogo.displayHeight : 0), duration: 300, ease: "Quad.In" }, () => {
       this._robLogo.destroy();
       this._robLogo = null;
     });
@@ -1373,7 +1353,7 @@ class GameScene extends UIScene {
       }
       this._socialIcons = [];
     }
-    _dismiss(this._logo, { y: this._logo ? -this._logo.height : 0, duration: 300, ease: "Quad.In" }, () => {
+    _dismiss(this._logo, { y: this._logo ? -this._logo.displayHeight : 0, duration: 300, ease: "Quad.In" }, () => {
       this._logo.destroy();
       this._logo = null;
     });

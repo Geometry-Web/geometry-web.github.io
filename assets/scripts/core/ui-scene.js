@@ -1,3 +1,4 @@
+const GEOMETRY_WEB_REPO = "https://github.com/Geometry-Web/geometry-web.github.io";
 const MENU_TRANSITION_DURATION = 250;
 class UIScene extends Phaser.Scene {
   constructor(config) {
@@ -121,56 +122,32 @@ class UIScene extends Phaser.Scene {
  });
  }
   _createMenuUI() {
-    this._logo = this.add.image(0, 100, "GJ_WebSheet", "GJ_logo_001.png").setScrollFactor(0).setDepth(30).setScale(1.2);
-    this._robLogo = this.add.image(110, 595, "GJ_WebSheet", "RobTopLogoBig_001.png").setScrollFactor(0).setDepth(30).setScale(0.525).setInteractive();
-    this._makeBouncyButton(this._robLogo, 0.525, () => {
-      window.open("https://geometrydash.com", "_blank");
+    this._logo = this.add.image(0, 100, "geometryDashLogo").setScrollFactor(0).setDepth(30);
+    this._robLogo = this.add.image(110, 585, "robTopLogo").setScrollFactor(0).setDepth(30).setInteractive();
+    const robScale = 178 / this._robLogo.width;
+    this._robLogo.setScale(robScale);
+    this._makeBouncyButton(this._robLogo, robScale, () => {
+      window.open("https://geometrydash.com", "_blank", "noopener");
     }, () => this._menuActive);
-    const _socialIconDefs = [
-      {frame: "", url: "", angle: 0, row: 0, col: 0 },
-      {frame: "", url: "", angle: 0, row: 0, col: 1 },
-      {frame: "", url: "", angle: 0, row: 0, col: 2 },
-      {frame: "", url: "", angle: 0, row: 0, col: 3 },
-
-      { frame: "gj_twIcon_001.png", url: "https://x.com/rohanis0000gd", angle: 0, flipX: false, row: 1, col: 0 },
-      { frame: "gj_ytIcon_001.png", url: "https://www.youtube.com/@rohanis0000gd", angle: 0, row: 1, col: 1 },
-      { frame: "gj_tiktokIcon_001.png", url: "https://www.tiktok.com/@rohanis00000", angle: 0, flipX: false, row: 1, col: 2 },
-      { frame: "gj_githubIcon_001.png", url: "https://github.com/web-dashers/web-dashers.github.io", angle: 0, row: 1, col: 3 },
-
-      {frame: "", url: "", angle: 0, row: 2, col: 0 },
-      {frame: "", url: "", angle: 0, row: 2, col: 1 },
-      {frame: "", url: "", angle: 0, row: 2, col: 2 },
-      { frame: "gj_discordIcon_001.png", url: "https://discord.gg/TfEzAVWPSJ", angle: 0, row: 2, col: 3 },
-
+    const socialLinks = [
+      ["gj_twIcon_001.png", "https://x.com/rohanis0000gd"],
+      ["gj_ytIcon_001.png", "https://www.youtube.com/@rohanis0000gd"],
+      ["gj_tiktokIcon_001.png", "https://www.tiktok.com/@rohanis00000"],
+      ["gj_githubIcon_001.png", GEOMETRY_WEB_REPO]
     ];
-    const _socialScale = 0.75;
-    this._socialIcons = _socialIconDefs.map((def, index) => {
-    const icon = this.add.image(0, 0, "GJ_GameSheet03", def.frame)
-      .setScrollFactor(0)
-      .setDepth(30)
-      .setScale(_socialScale)
-      .setAngle(def.angle)
-      .setFlipX(!!def.flipX);
-
-    if (!def.frame || def.frame.trim() === "") {
-      icon.setVisible(false);
-      icon.setActive(false);
+    this._socialIcons = socialLinks.map(([frame, url]) => {
+      const icon = this.add.image(0, 0, "GJ_GameSheet03", frame)
+        .setScrollFactor(0).setDepth(30).setScale(0.75).setInteractive();
+      this._makeBouncyButton(icon, 0.75, () => window.open(url, "_blank", "noopener"), () => this._menuActive);
       return icon;
-    }
-    icon.setInteractive();
-    this._makeBouncyButton(icon, _socialScale, () => {
-      window.open(def.url, "_blank");
-    }, () => this._menuActive);
-
-    return icon;
-  });
+    });
 
     this._copyrightText = this.add.text(0, 630, "© 2026 RobTop Games · geometrydash.com", {
       fontSize: "14px",
       color: "#ffffff",
       fontFamily: "Arial"
     }).setOrigin(1, 1).setScrollFactor(0).setDepth(30).setAlpha(0.3);
-    this._tryMeImg = this.add.image(0, 150, "GJ_MenuBeta").setScrollFactor(0).setDepth(30).setScale(0.75);
+    this._tryMeImg = this.add.image(0, 173, "GJ_MenuBeta").setScrollFactor(0).setDepth(30).setScale(0.75);
     this._downloadBtns = [];
     const _0x4fc67f = [
     {
@@ -5972,188 +5949,6 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       this._reqpopup.destroy();
       this._reqpopup = null;
     }
-    }
-  _showcontactpopup() {
-    if (this._reqpopup) {
-      return;
-    }
-
-    const xPos = screenWidth / 2;
-    const centerY = screenHeight / 2;
-    const popupWidth = 500;
-    let popupContentHeight = 250;
-    this._reqpopup = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
-
-    const background = this.add.rectangle(xPos, centerY, screenWidth, screenHeight, 0, 100 / 255).setInteractive();
-    this._reqpopup.add(background);
-
-    const bounceContainer = this.add.container(xPos, centerY).setScale(0);
-    this._reqpopup.add(bounceContainer);
-
-    const cornerRadius = this.textures.get("GJ_square02").source[0].width * 0.325;
-    let popupBg = this._drawScale9(0, 0, popupWidth, popupContentHeight, "GJ_square02", cornerRadius, 16777215, 1);
-    bounceContainer.add(popupBg);
-
-    const closeBtn = this.add.image(-(popupWidth / 2) + 20, -(popupContentHeight / 2) + 20, "GJ_WebSheet", "GJ_closeBtn_001.png").setScale(1).setInteractive();
-    bounceContainer.add(closeBtn);
-    this._makeBouncyButton(closeBtn, 1, () => this._closeReqPopup());
-
-    const statusText = this.add.text(0, popupContentHeight / 2 - 90, "Or, call 480-957-8838 for more info.", {
-      fontFamily: "Arial",
-      fontSize: "26px",
-      color: "#ffffff",
-      align: "center"
-    }).setOrigin(0.5, 0.5);
-    bounceContainer.add(statusText);
-
-    const statusText2 = this.add.text(0, popupContentHeight / 2 - 130, "Message pinkdevyt on Discord,", {
-      fontFamily: "Arial",
-      fontSize: "26px",
-      color: "#ffffff",
-      align: "center"
-    }).setOrigin(0.5, 0.5);
-    bounceContainer.add(statusText2);
-
-    const statusText3 = this.add.text(0, popupContentHeight / 2 - 170, "Message rohanis0000 on Discord,", {
-      fontFamily: "Arial",
-      fontSize: "26px",
-      color: "#ffffff",
-      align: "center"
-    }).setOrigin(0.5, 0.5);
-    bounceContainer.add(statusText3);
-
-    const statusText4 = this.add.text(0, popupContentHeight / 2 - 210, "Message lasokar on Discord,", {
-      fontFamily: "Arial",
-      fontSize: "26px",
-      color: "#ffffff",
-      align: "center"
-    }).setOrigin(0.5, 0.5);
-    bounceContainer.add(statusText4);
-
-    const statusText5 = this.add.text(0, popupContentHeight / 2 - 50, "(Pinkdev's real phone number btw)", {
-      fontFamily: "Arial",
-      fontSize: "17px",
-      color: "#92a7c0",
-      align: "center"
-    }).setOrigin(0.5, 0.5);
-    bounceContainer.add(statusText5);
-
-    const statusText6 = this.add.text(0, 25, "...because I created this menu.", {
-      fontFamily: "Arial",
-      fontSize: "17px",
-      color: "#92a7c0",
-      align: "center"
-    }).setOrigin(0.5, 0.5).setVisible(false);
-    bounceContainer.add(statusText6);
-
-    const lock = this.add.image(0, 110, "GJ_GameSheet03", "GJ_lockGray_001.png").setOrigin(0.5).setInteractive();
-    this._expandHitArea(lock, 1.5);
-    bounceContainer.add(lock);
-    let isMessageShown = false;
-    this._makeBouncyButton(lock, 1, () => {
-      isMessageShown = !isMessageShown;
-      if (isMessageShown) {
-        statusText.setText("Orrrr... Message ameth7st_nya!").setPosition(0, -10);
-        statusText2.setVisible(false);
-        statusText3.setVisible(false);
-        statusText4.setVisible(false);
-        statusText5.setVisible(false);
-        statusText6.setVisible(true);
-        popupContentHeight = 190;
-        lock.setY(80);
-      } else {
-        statusText.setText("Or, call 480-957-8838 for more info.").setPosition(0, 35);
-        statusText2.setVisible(true);
-        statusText3.setVisible(true);
-        statusText4.setVisible(true);
-        statusText5.setVisible(true);
-        statusText6.setVisible(false);
-        popupContentHeight = 250;
-        lock.setY(110);
-      }
-      popupBg.destroy();
-      popupBg = this._drawScale9(0, 0, popupWidth, popupContentHeight, "GJ_square02", cornerRadius, 16777215, 1);
-      bounceContainer.addAt(popupBg, 0);
-      closeBtn.setPosition(-(popupWidth / 2) + 20, -(popupContentHeight / 2) + 20);
-    });
-
-    this.tweens.add({
-      targets: bounceContainer,
-      scale: { from: 0, to: 1 },
-      duration: 660,
-      ease: "Elastic.Out",
-      easeParams: [1, 0.6]
-    });
-  }
-  _showwippopup() {
-      if (this._reqpopup) {
-        return;
-      }
-
-      const xPos = screenWidth / 2;
-      const centerY = screenHeight / 2;
-      const popupWidth = 500;
-      const popupContentHeight = 200;
-      this._reqpopup = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
-
-      const background = this.add.rectangle(xPos, centerY, screenWidth, screenHeight, 0, 100 / 255).setInteractive();
-      this._reqpopup.add(background);
-
-      const bounceContainer = this.add.container(xPos, centerY).setScale(0);
-      this._reqpopup.add(bounceContainer);
-
-      const cornerRadius = this.textures.get("GJ_square02").source[0].width * 0.325;
-      const popupBg = this._drawScale9(0, 0, popupWidth, popupContentHeight, "GJ_square02", cornerRadius, 16777215, 1);
-      bounceContainer.add(popupBg);
-
-      const closeBtn = this.add.image(-(popupWidth / 2) + 20, -(popupContentHeight / 2) + 20, "GJ_WebSheet", "GJ_closeBtn_001.png").setScale(1).setInteractive();
-      bounceContainer.add(closeBtn);
-      this._makeBouncyButton(closeBtn, 1, () => this._closeReqPopup());
-
-      const allroadsleadtoparticles = this.add.image(0, 100, "GJ_GameSheet03", "GJ_timeIcon_001.png").setOrigin(0.5).setSize(1.5);
-      bounceContainer.add(allroadsleadtoparticles);
-
-      const text = this.add.text(0, popupContentHeight / 2 - 150, "Coming in another pr later!-", {
-        fontFamily: "Arial",
-        fontSize: "22px",
-        color: "#92a7c0",
-        align: "center"
-      }).setOrigin(0.5, 0.5);
-      bounceContainer.add(text);
-
-      const text1 = this.add.text(0, popupContentHeight / 2 - 100, "This is still being worked on.", {
-        fontFamily: "Arial",
-        fontSize: "26px",
-        color: "#ffffff",
-        align: "center"
-      }).setOrigin(0.5, 0.5);
-      bounceContainer.add(text1);
-
-      const text2 = this.add.text(0, popupContentHeight / 2 - 50, "Expect this to be finished with particles.", {
-        fontFamily: "Arial",
-        fontSize: "17px",
-        color: "#92a7c0",
-        align: "center"
-      }).setOrigin(0.5, 0.5);
-      bounceContainer.add(text2);
-
-      this.tweens.add({
-        targets: bounceContainer,
-        scale: { from: 0, to: 1 },
-        duration: 660,
-        ease: "Elastic.Out",
-        easeParams: [1, 0.6]
-      });
-    }
-  _closeReqPopup() {
-    if (this._reqpopup) {
-      if (this._reqpopupexit) {
-        this._reqpopupexit();
-        this._reqpopupexit = null;
-      }
-      this._reqpopup.destroy();
-      this._reqpopup = null;
-    }
   }
   _showServerErrorPopup(message) {
     if (!this.sys.isActive()) return;
@@ -6586,7 +6381,6 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           "Menu Fade animations fixed so they arent all clunky n stuff, they feel so much nicer...",
           "Pickup animation for coins tweaked slightly.",
           " ",
-          "BTW- For all you 2 people wondering... The Notes and Links tab in the help menu have not been added, BUT im working on it-",
           "pointy pointy pointy, my point is sharp n pointy :D"
         ]
       },
@@ -7637,6 +7431,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     const _0x1e5db8 = screenWidth / 2;
     if (this._logo) {
       this._logo.x = _0x1e5db8;
+      this._logo.setScale(Math.min(990, screenWidth * 0.86) / this._logo.width);
     }
     if (this._menuInfoBtn) {
       this._menuInfoBtn.x = screenWidth - 30 - 3;
@@ -7680,16 +7475,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       this._robLogo.y = 585;
     }
     if (this._socialIcons && this._socialIcons.length > 0) {
-      const _iconSpacing = 52;
-      const _originX = 65;
-      const _originY = 478;
-      const _layout = [{row:0,col:0},{row:0,col:1},{row:0,col:2},{row:0,col:3},
-                       {row:1,col:0},{row:1,col:1},{row:1,col:2},{row:1,col:3},
-                       {row:2,col:0},{row:2,col:1},{row:2,col:2},{row:2,col:3},{row:2,col:4}];
-      this._socialIcons.forEach((icon, i) => {
-        icon.x = _originX + _layout[i].col * _iconSpacing;
-        icon.y = _originY + _layout[i].row * _iconSpacing;
-      });
+      this._socialIcons.forEach((icon, i) => icon.setPosition(65 + i * 52, 525));
     }
   }
   _positionAttemptsLabel() {
@@ -8141,8 +7927,10 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     this._helplayer.add(this.add.image(containerX - 312, _0x3e9c79, "GJ_WebSheet", "chain_01_001.png").setOrigin(0.5, 1));
     this._helplayer.add(this.add.image(containerX + 312, _0x3e9c79, "GJ_WebSheet", "chain_01_001.png").setOrigin(0.5, 1));
     this._helplayer.add(this.add.image(_0x2a115c + 258, 285, "GJ_GameSheet03", "developedBy_001.png"));
-    const robtopSupportLogo = this.add.image(_0x2a115c + 440, 285, "GJ_GameSheet03", "robtoplogo_small.png").setScale(0.95).setInteractive();
-    this._makeBouncyButton(robtopSupportLogo, 0.95, () => {
+    const robtopSupportLogo = this.add.image(_0x2a115c + 440, 282, "robTopLogo").setInteractive();
+    const supportScale = 198 / robtopSupportLogo.width;
+    robtopSupportLogo.setScale(supportScale);
+    this._makeBouncyButton(robtopSupportLogo, supportScale, () => {
       window.open("https://geometrydash.com", "_blank");
     }, () => !this._helpclose);
     this._helplayer.add(robtopSupportLogo);
@@ -8193,15 +7981,10 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       return grp;
     };
 
-    _makesupportButton(containerX - _helpbtnw - _helpBtnGap / 2, "Links", () => {
-      this._showwippopup();
-    });
-    _makesupportButton(containerX, "Contact", () => {
-      this._showcontactpopup();
-    });
-    _makesupportButton(containerX + _helpbtnw + _helpBtnGap / 2, "Notes", () => {
-      this._showwippopup();
-    });
+    const openRepo = path => window.open(GEOMETRY_WEB_REPO + path, "_blank", "noopener");
+    _makesupportButton(containerX - _helpbtnw - _helpBtnGap / 2, "GitHub", () => openRepo(""));
+    _makesupportButton(containerX, "Issues", () => openRepo("/issues"));
+    _makesupportButton(containerX + _helpbtnw + _helpBtnGap / 2, "Guide", () => openRepo("/blob/main/MIGRATION.md"));
 
     const ldmX = _0x2a115c + 160;
     const ldmY = 495;
@@ -8439,8 +8222,9 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
  onComplete: close
  });
  }
-        _redirectRate() {
-window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
+  _redirectRate() {
+    window.open(GEOMETRY_WEB_REPO, "_blank", "noopener");
+  }
   _closeStartPosPopup() {
   if (!this._startPosPopup) return;
   this._startPosPopup.destroy();

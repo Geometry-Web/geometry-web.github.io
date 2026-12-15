@@ -20,7 +20,7 @@ Use a recent Node.js release with npm. Run `npm ci` followed by `npm start` at t
 
 ### Local saves
 
-Existing My Levels entries remain readable. Saving moves large level payloads to IndexedDB in `WebDashersProjects` and keeps the list and settings in localStorage. On browsers supporting IndexedDB enumeration, **My Levels → Find → Previous local projects** can import earlier Studio saves on the same origin. A different browser profile, host or port has separate storage. Export files before clearing site data. Thumbnails and collections are local library information.
+Existing My Levels entries remain readable. Saving moves large level payloads to IndexedDB in `WebDashersProjects` and keeps the list and settings in localStorage. On browsers supporting IndexedDB enumeration, **My Levels → Find → Previous local projects** can import earlier project files on the same origin. A different browser profile, host or port has separate storage. Export files before clearing site data. Thumbnails and collections are local library information.
 
 ### Optional local companion
 

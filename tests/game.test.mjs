@@ -54,13 +54,23 @@ test('Integrated Phaser workflows', async () => {
     await p.mouse.click(pos.x, pos.y)
   }
   try {
-    await p.addInitScript(() => {
-      window._newsAutoOpened = true
-    })
     await p.goto(url + '/index.html', { waitUntil: 'domcontentloaded' })
     await p.waitForFunction(() => window._gameScene?._menuActive && window.WD, null, { timeout: 45000 })
     await p.waitForTimeout(550)
     assert.equal(await p.locator('#wd-open').count(), 0)
+    assert.deepEqual(
+      await p.evaluate(() => ({
+        logos: [_gameScene._logo.texture.key, _gameScene._robLogo.texture.key],
+        links: _gameScene._socialIcons.map((icon) => icon.frame.name),
+        notice: Boolean(_gameScene._newsPopup),
+      })),
+      {
+        logos: ['geometryDashLogo', 'robTopLogo'],
+        links: ['gj_twIcon_001.png', 'gj_ytIcon_001.png', 'gj_tiktokIcon_001.png', 'gj_githubIcon_001.png'],
+        notice: false,
+      },
+    )
+    await snap('home')
     await p.evaluate(() => _gameScene._showSettingsScreen())
     await p.waitForTimeout(800)
     await snap('settings')

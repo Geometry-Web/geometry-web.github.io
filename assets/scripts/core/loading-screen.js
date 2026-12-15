@@ -27,8 +27,8 @@
       '.popup button{margin-top:20px;padding:12px 35px;background:#222;color:white;border:0;border-radius:6px;font:bold 16px "Comic Sans MS",cursive;cursor:pointer}' +
       '</style></head><body>' +
       (oldStyle
-        ? '<a href="https://web-dashers.github.io/" target="_top">CLICK HERE TO PLAY REAL WEB DASHERS!</a>'
-        : '<div class="official-text">USE THIS LINK TO PLAY REAL WEB DASHERS:</div><div class="official-url">https://web-dashers.github.io</div>') +
+        ? '<a href="https://geometry-web.github.io/" target="_top">CLICK HERE TO PLAY REAL WEB DASHERS!</a>'
+        : '<div class="official-text">USE THIS LINK TO PLAY REAL WEB DASHERS:</div><div class="official-url">https://geometry-web.github.io</div>') +
       '<img src="https://media1.tenor.com/m/HXNFeI6ZG9oAAAAd/fanum-throws.gif">' +
       (oldStyle
         ? ''
@@ -250,10 +250,11 @@ class BootScene extends Phaser.Scene {
     this.load.image("sliderBar", "assets/ui-graphics/sprites/sliderBar.png");
     this.load.image("sliderBar2", "assets/ui-graphics/sprites/sliderBar2.png");
     this.load.image("GJ_MenuBeta", "assets/ui-graphics/sprites/GJ_MenuBeta.png");
+    this.load.image("geometryDashLogo", "wd_branding/geometry-dash.png");
+    this.load.image("robTopLogo", "wd_branding/robtop.png");
     this.load.image("Phaserlogo", "assets/ui-graphics/sprites/Phaserlogo.png");
     this.load.image("gravityLine_001", "assets/ui-graphics/sprites/gravityLine_001.png");
     this.load.atlas("GJ_WebSheet", "assets/ui-graphics/sheets/GJ_WebSheet.png", "assets/ui-graphics/sheets/GJ_WebSheet.json");
-    this.load.atlas("GJ_LaunchSheet", "assets/ui-graphics/sheets/GJ_LaunchSheet.png", "assets/ui-graphics/sheets/GJ_LaunchSheet.json");
     this.load.image("goldFont", "assets/fonts/goldFont.png");
     this.load.text("goldFontFnt", "assets/fonts/goldFont.fnt");
     
@@ -272,8 +273,10 @@ class BootScene extends Phaser.Scene {
       }
       const msg = LOADING_MESSAGES[Math.floor(Math.random() * LOADING_MESSAGES.length)];
       this.add.bitmapText(cx, cy + 187, "goldFont", msg, 30).setOrigin(0.5);
-      const robtopLogo = this.add.image(cx, cy - 120, "GJ_LaunchSheet", "RobTopLogoBig_001.png").setOrigin(0.5).setScale(0.8);
-      const gjLogo = this.add.image(cx, cy, "GJ_WebSheet", "GJ_logo_001.png").setOrigin(0.5).setScale(1.1);
+      const robtopLogo = this.add.image(cx, cy - 130, "robTopLogo");
+      robtopLogo.setScale(260 / robtopLogo.width);
+      const gjLogo = this.add.image(cx, cy, "geometryDashLogo");
+      gjLogo.setScale(Math.min(940, W * 0.9) / gjLogo.width);
       const Logo = this.add.image(W - 123, 610, "Phaserlogo").setScale(0.115).setInteractive();
       this.children.bringToTop(robtopLogo);
       this.children.bringToTop(gjLogo);
@@ -348,7 +351,10 @@ class BootScene extends Phaser.Scene {
         let paddedIndex = String(index);
         if (paddedIndex.length < 2) paddedIndex = "0" + paddedIndex;
         this.load.image("groundSquare_" + paddedIndex + "_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_001.png");
-        this.load.image("groundSquare_" + paddedIndex + "_2_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_2_001.png");
+        // Only grounds 08–22 have a second color layer.
+        if (index >= 7) {
+          this.load.image("groundSquare_" + paddedIndex + "_2_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_2_001.png");
+        }
       }
 
       for (let i = 1; i < 60; i++) {
