@@ -515,9 +515,16 @@ class GameScene extends UIScene {
     );
     this._menuOpeningFromBlack = !!returningToMenuOverlay;
     if (returningToMenuOverlay) WD.releaseItems(this);
+    if (!this.game.registry.get("autoStartGame")) {
+      window.settingsMap = {};
+      window._groundId = "00";
+      window._backgroundId = "01";
+      if (returningToMenuOverlay && WD.readUnload()) WD.unload(this);
+    }
     window.kbResetHandlers();
     this.events.once("shutdown", () => {
       window.kbResetHandlers();
+      this.game.canvas.style.filter = "";
       this._wdObjectIndex = this._wdHits = this._editorCursorKeys = null;
       window.levelObjects = [];
       window._animatedSprites.length = 0;
@@ -576,7 +583,7 @@ class GameScene extends UIScene {
       this._audio = new AudioManager(this);
     }
     this._loadSettings();
-    if (window._onlineLevelString && window._onlineLevelId &&
+    if (!returningToMenuOverlay && window._onlineLevelString && window._onlineLevelId &&
         window.currentlevel[2] === window._onlineLevelId) {
       try {
         this.cache.text.entries.set(window._onlineLevelId, window._onlineLevelString);
@@ -590,7 +597,7 @@ class GameScene extends UIScene {
     }
     this._wdBuilding = false;
     if (_0x591888 && !returningFromSecretChallenge && !returningToMenuOverlay) {
-      if(this.game.registry.get("autoStartGame") && _0x591888.length>60000){
+      if(this.game.registry.get("autoStartGame")){
         return WD.buildLevel(this,_0x591888,()=>this._finishCreate(returningToMenuOverlay));
       }
       this._level.loadLevel(_0x591888);
@@ -2096,6 +2103,7 @@ class GameScene extends UIScene {
   }
 
   _applyMirroredBackgroundTexture(textureKey) {
+    this._backgroundSource = textureKey;
     const texture = this.textures.get(textureKey);
     const source = texture?.source?.[0];
     const sourceHeight = source?.height || source?.image?.height || source?.image?.naturalHeight || 0;
@@ -2513,6 +2521,7 @@ class GameScene extends UIScene {
         let _0x435587 = this._level.endXPos || 6000;
         let _0x169d53 = this._playerWorldX;
         this._lastPercent = Math.min(99, Math.max(0, Math.floor(_0x169d53 / _0x435587 * 100)));
+        if (!this._practicedMode.practiceMode) WD.scoreTurn(window.currentlevel?.[2], this._lastPercent);
         if (this._lastPercent > this._bestPercent && !this._practicedMode.practiceMode) {
           this._bestPercent = this._lastPercent;
           localStorage.setItem("bestPercent_" + (window.currentlevel[2] || "level_1"), this._bestPercent);
@@ -3586,9 +3595,12 @@ _applyMirrorEffect() {
       let completedSet;
       try { completedSet = JSON.parse(localStorage.getItem(completedKey) || "[]"); } catch(e) { completedSet = []; }
       const levelId = window.currentlevel[2] || "level_1";
+      WD.scoreTurn(levelId, 100);
       if (!completedSet.includes(levelId)) {
+        if (String(levelId).startsWith("online_")) WD.recordOnline(levelId, window._selectedLevelData);
         completedSet.push(levelId);
         localStorage.setItem(completedKey, JSON.stringify(completedSet));
+        WD.advancePath();
         window._completedLevels = completedSet.length;
         localStorage.setItem("gd_completedLevels", window._completedLevels);
       }

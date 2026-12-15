@@ -83,6 +83,39 @@ test('Integrated Phaser workflows', async () => {
     assert.equal(await p.evaluate(() => _gameScene._geodeBadge.visible), true)
     await tap('Mods')
     await p.getByText(/Connect to the local companion/).waitFor()
+    await p.getByRole('button', { name: 'Custom load' }).waitFor()
+    const upload = p.waitForEvent('filechooser')
+    p.once('dialog', (dialog) => dialog.accept())
+    await click('Custom load')
+    await (await upload).setFiles('assets/scripts/platform/example.json')
+    await p.locator('.ge-entry summary').filter({hasText: 'Workshop tiles'}).click()
+    await click('Uninstall')
+    p.once('dialog', (dialog) => dialog.accept())
+    await p.evaluate(async () => {
+      const { loadFile } = await import('/assets/scripts/platform/mod-loader.mjs')
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle('test.json', {create:true})
+      const pack = { ...(await (await fetch('assets/scripts/platform/example.json')).json()), menu: { background: '#1455fa' } }
+      pack.permissions.push('menu')
+      const write = async () => {
+        const stream = await handle.createWritable()
+        await stream.write(JSON.stringify(pack))
+        await stream.close()
+      }
+      await write()
+      await loadFile(await handle.getFile(), handle)
+      if (_gameScene._bg.tintTopLeft !== 0x1455fa) throw Error('Initial pack not applied')
+      pack.version = '1.0.1'
+      pack.menu.background = '#11ff77'
+      pack.items[0].name = 'Updated marker'
+      await write()
+    })
+    await p.waitForFunction(() => _gameScene._bg.tintTopLeft === 0x11ff77)
+    assert.equal(await p.evaluate(() => WebDashers.getItem('workshop:marker').name), 'Updated marker')
+    await p.locator('.ge-entry summary').first().click()
+    await click('Stop watching')
+    await p.locator('.ge-entry summary').first().click()
+    await click('Uninstall')
+    assert.equal(await p.evaluate(() => _gameScene._bg.tintTopLeft), 0xffee00)
     await click('Close')
     assert.equal(await p.evaluate(() => _gameScene._geodeBadge.visible), false)
     await tap('Exit')
@@ -109,7 +142,7 @@ test('Integrated Phaser workflows', async () => {
     if (bridge) {
       await click('Connect')
       await p.getByText(/packages detected/).waitFor()
-      console.log('Companion count', await p.locator('section > div:last-child > details').count())
+      console.log('Companion count', await p.locator('footer output').textContent())
       await snap('mods')
     }
     await click('Close')
@@ -375,6 +408,22 @@ test('Integrated Phaser workflows', async () => {
       assert.equal(checked.changed, 0)
       assert.ok(checked.header)
     }
+    const roundTrip = await p.evaluate(async () => {
+      const levels = WebDashers.levels
+      const data = 'kA2,0,kA3,0;1,1,2,15,3,15,9999,keep;'
+      const first = await levels.create({ data, name: 'Test' })
+      const copy = await levels.create({
+        data: await levels.export(first.id, 'gmd'),
+        name: 'Renamed', description: 'Saved via API',
+      })
+      levels.update(copy.id, { collection: 'Local' })
+      const parsed = await levels.validate(await levels.export(copy.id, 'gmd'))
+      return [
+        parsed.objects, parsed.meta.k2, parsed.meta.k3, (await levels.get(copy.id)).raw === data,
+        levels.list().find((l) => l.id === copy.id).collection,
+      ]
+    })
+    assert.deepEqual(roundTrip, [1, 'Renamed', 'Saved via API', true, 'Local'])
     assert.deepEqual(errors, [])
   } finally {
     await snap('end').catch(() => {})

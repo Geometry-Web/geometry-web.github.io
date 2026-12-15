@@ -1309,6 +1309,7 @@ window.LevelObject = class LevelObject {
   }
 
   resetTimeWarpTriggers() {
+    WD.resetEffects(this);
     this._timeWarp = 1;
     this._zoomStep = null;
     if(this._wdZoomed)this._scene.cameras.main.setZoom(1);
@@ -1321,6 +1322,7 @@ window.LevelObject = class LevelObject {
 
   _executeTimeWarpTrigger(trig) {
     if (!this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) return;
+    if (trig.effectId) return WD.runEffect(this, trig);
     if(trig.zoom){
       const target=Phaser.Math.Clamp(Number(trig.raw[371]) || 1,0.25,4);
       const seconds=Phaser.Math.Clamp(Number(trig.raw[10]) || 0,0,60);
@@ -1334,6 +1336,7 @@ window.LevelObject = class LevelObject {
   }
 
   stepCameraZoom(dt){
+    if (this._wdEffects) WD.stepEffects(this, dt);
     const z=this._zoomStep;
     if(!z)return;
     z.elapsed+=dt;
@@ -1364,12 +1367,16 @@ window.LevelObject = class LevelObject {
   }
 
   saveTimeWarpState() {
-    return { zoom:this._scene.cameras.main.zoom, zoomStep:this._zoomStep && {...this._zoomStep}, value: this._timeWarp, index: this._timeWarpTriggerIdx, touched: [...this._timeWarpTouchActivated] };
+    return { effects: this._wdEffects && structuredClone(this._wdEffects), zoom:this._scene.cameras.main.zoom, zoomStep:this._zoomStep && {...this._zoomStep}, value: this._timeWarp, index: this._timeWarpTriggerIdx, touched: [...this._timeWarpTouchActivated] };
   }
 
   restoreTimeWarpState(saved, playerX) {
     if (!saved) { this.checkTimeWarpTriggers(playerX); return; }
     this._timeWarp = saved.value;
+    if (saved.effects) {
+      this._wdEffects = structuredClone(saved.effects);
+      WD.stepEffects(this, 0, true);
+    }
     this._zoomStep=saved.zoomStep && {...saved.zoomStep};
     this._wdZoomed=!!this._zoomStep||saved.zoom!==1;
     this._scene.cameras.main.setZoom(saved.zoom||1);
@@ -1868,7 +1875,7 @@ window.LevelObject = class LevelObject {
     this._ceilingShadowR = scene.add.image(screenWidth + 1, groundY, "GJ_WebSheet", "groundSquareShadow_001.png").setOrigin(1, 1).setScrollFactor(0).setDepth(22).setAlpha(shadowAlpha).setScale(0.7, 1).setFlipX(true).setFlipY(true).setBlendMode(E).setVisible(false);
   }
   applyGroundTexture() {
-    if (window.isEditor) return; // not dealing with ts rn
+    if (!this._groundTiles?.length || !this._ceilingTiles?.length) return;
     const gId = window._groundId || "00";
     const texKey = "groundSquare_" + gId + "_001.png";
     if (!this._scene.textures.exists(texKey)) return;
@@ -2820,8 +2827,8 @@ window.LevelObject = class LevelObject {
     const triggerBase = this._makeTriggerBase(levelObj, linkedObjectId);
 
     const triggerId=objectDef.wdTrigger || levelObj.id;
-    if (Number(triggerId) === 1935 || Number(triggerId) === 1913) {
-      this._timeWarpTriggers.push({ ...triggerBase, zoom: Number(triggerId)===1913, x: levelObj.x * 2, y: levelObj.y * 2,
+    if (Number(triggerId) === 1935 || Number(triggerId) === 1913 || WD.extraTriggers.has(+triggerId)) {
+      this._timeWarpTriggers.push({ ...triggerBase, effectId: WD.extraTriggers.has(+triggerId) ? +triggerId : null, zoom: Number(triggerId)===1913, x: levelObj.x * 2, y: levelObj.y * 2,
         touchTriggered: String(levelObj._raw?.[11]) === "1", raw: levelObj._raw || {} });
     }
 

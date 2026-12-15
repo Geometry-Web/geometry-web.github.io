@@ -1,6 +1,7 @@
-import { button, el, isOpen, readLocal, row, sheet } from './controls.mjs'
-import { account, displayName } from './runtime.mjs?v=2'
-import { geode } from './geode.mjs?v=2'
+import { button, el, isOpen, readLocal, row, sheet } from './controls.mjs?v=3'
+import { account, displayName } from './runtime.mjs?v=3'
+import { geode } from './geode.mjs?v=3'
+import { enabled } from './items.mjs?v=3'
 
 function exitMenu(scene, repo) {
   const panel = sheet(scene, 'Exit game?')
@@ -165,12 +166,11 @@ export function createHome(scene, repo) {
 
   // A direct level launch still initializes the scene's menu navigation.
   if (scene.game.registry.get('autoStartGame')) return
-  scene._bg.setTileScale(1.19).setTint(0xffee00)
+  scene._bg.setTileScale(1.19)
   scene._bg.tilePositionX = 186
-  scene._level.setGroundColor(0xcdbc00)
-  scene._level.setGround2Color(0xcdbc00)
+  let dust
   if (!scene._reduceMenuMotion) {
-    const dust = add(scene.add.particles(0, 0, 'wd-menu-glow', {
+    dust = add(scene.add.particles(0, 0, 'wd-menu-glow', {
       x: { min: 0, max: width },
       y: { min: 0, max: height + 12 },
       speedX: { min: -9, max: 9 },
@@ -183,4 +183,14 @@ export function createHome(scene, repo) {
     }))
     dust.emitParticle(140)
   }
+  scene._applyMenuPacks = (packs) => {
+    if (!scene._menuActive || !ui.scene) return
+    const menu = Object.assign({ background: '#ffee00', ground: '#cdbc00' }, ...packs.map((p) => p.menu))
+    scene._bg.setTint(parseInt(menu.background.slice(1), 16))
+    scene._level.setGroundColor(parseInt(menu.ground.slice(1), 16))
+    scene._level.setGround2Color(parseInt(menu.ground.slice(1), 16))
+    dust?.setActive(menu.particles !== false).setVisible(menu.particles !== false)
+  }
+  scene._applyMenuPacks(enabled())
+  ui.once('destroy', () => { scene._applyMenuPacks = null })
 }

@@ -3571,9 +3571,15 @@ class LevelEditor {
   }
 
 
-  _setEditorArtValueDraft(key, value) {
+  async _setEditorArtValueDraft(key, value) {
     const numericValue = Math.max(1, parseInt(value ?? 1, 10) || 1);
 
+    const ticket = this._wdArtTicket ||= {};
+    const level = this._level;
+    ticket[key] = numericValue;
+    try { await WD.loadArt(this, key, numericValue); }
+    catch (error) { WD.problem(error, this); return; }
+    if (this._level !== level || ticket[key] !== numericValue) return;
     this._setEditorStartValueDraft(key, numericValue);
 
     if (key === "kA6") {
@@ -8892,6 +8898,7 @@ class LevelEditor {
       if(await this._saveEditorLevel())await WD.details(this,this._getCurrentEditorLevelRecord().level,true);
     }),176);
     WD.gameButton(this,this._editorMenuContainer,screenWidth/2+345,screenHeight/2+70,"Packs",()=>WD.manage(this),176);
+    WD.gameButton(this,this._editorMenuContainer,screenWidth/2+345,screenHeight/2+140,"Music",()=>WD.music(this,true),176);
     const returnToLevelView = async (showLoading = false) => {
         this._showEditorPauseMenu(false);
         this._stopEditorPlaytest?.();

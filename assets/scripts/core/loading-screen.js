@@ -344,26 +344,9 @@ class BootScene extends Phaser.Scene {
       this.load.image("recordMacro", "assets/ui-graphics/sprites/recordMacro.png");
       this.load.image("stopRecord", "assets/ui-graphics/sprites/stopRecord.png");
 
-      for (let i = 1; i < 23; i++) {
-        let index = i - 1;
-        i = String(i);
-        if (i.length < 2) i = "0" + i;
-        let paddedIndex = String(index);
-        if (paddedIndex.length < 2) paddedIndex = "0" + paddedIndex;
-        this.load.image("groundSquare_" + paddedIndex + "_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_001.png");
-        // Only grounds 08–22 have a second color layer.
-        if (index >= 7) {
-          this.load.image("groundSquare_" + paddedIndex + "_2_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_2_001.png");
-        }
-      }
-
-      for (let i = 1; i < 60; i++) {
-        let index = i - 1;
-        i = String(i);
-        if (i.length < 2) i = "0" + i;
-        this.load.image("game_bg_" + index, "assets/game-sprites/game-bg/game_bg_" + i + "_001-hd.png");
-      }
-
+      // Level art is decoded on demand once the level header is available.
+      this.load.image("groundSquare_00_001.png", "assets/game-sprites/game-ground/groundSquare_01_001.png");
+      this.load.image("game_bg_0", "assets/game-sprites/game-bg/game_bg_01_001-hd.png");
       this.load.audio("menu_music", "assets/sound/music/menuLoop.mp3");
       this.load.audio("StayInsideMe", "assets/sound/music/StayInsideMe.mp3");
       this.load.audio("secretLoop", "assets/sound/music/secretLoop.mp3");

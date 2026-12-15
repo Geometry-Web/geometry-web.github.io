@@ -1,5 +1,5 @@
-import { item, plugin } from './extensions.mjs'
-import { sheet, row, el, input, button, choose, download, readLocal, storeLocal } from './controls.mjs'
+import { item, plugin } from './extensions.mjs?v=3'
+import { sheet, row, el, input, button, choose, download, readLocal, storeLocal } from './controls.mjs?v=3'
 export const plugins = () => readLocal('wd.plugins')
 export const enabled = () => plugins().filter((p) => p.enabled)
 export const installed = () => [...readLocal('wd.items'), ...enabled().flatMap((p) => p.items || [])]
@@ -17,8 +17,9 @@ export const nameOf = (id) =>
   String(id)
 
 function asset(scene, key, src, entry) {
-  const texture = scene.textures.createCanvas(key, 60, 60)
-  ownedTextures.push(key)
+  const texture = scene.textures.exists(key) ? scene.textures.get(key) : scene.textures.createCanvas(key, 60, 60)
+  if (!ownedTextures.includes(key)) ownedTextures.push(key)
+  texture.wdEntry = entry
   const c = texture.context
   c.fillStyle = entry.color
   c.fillRect(0, 0, 60, 60)
@@ -33,7 +34,7 @@ function asset(scene, key, src, entry) {
   if (!src) return
   const img = new Image()
   img.onload = () => {
-    if (!scene.textures.exists(key) || scene.textures.get(key) !== texture) return
+    if (texture.wdEntry !== entry || !scene.textures.exists(key) || scene.textures.get(key) !== texture) return
     c.clearRect(0, 0, 60, 60)
     c.drawImage(img, 0, 0, 60, 60)
     texture.refresh()
@@ -42,8 +43,7 @@ function asset(scene, key, src, entry) {
 }
 let generation = 0
 function attach(scene, entry) {
-  if (byName.has(entry.id)) return
-  const id = 1000000000 + byName.size
+  const id = byName.get(entry.id) ?? (1000000000 + byName.size)
   const frame = 'wd-item-' + generation + '-' + id
   const source = entry.texture || entry.sprite || entry.icon
   asset(scene, frame, source, entry)
@@ -95,46 +95,84 @@ export function register(data, scene) {
   if (!batch.length || ids.length > 512) throw Error('Add between 1 and 512 items in total.')
   if (ids.length !== new Set(ids).size) throw Error('Duplicate custom object ID')
   storeLocal('wd.items', [...readLocal('wd.items'), ...batch])
-  if (scene && window.isEditor) {
+  if (scene?._toolbox?.scene && window.isEditor) {
     for (const x of batch) attach(scene, x)
     scene._buildObjectGrid?.()
   }
   return batch[0]?.id
 }
-export function install(scene, manifest) {
-  const ext = plugin(
-    manifest,
-    enabled().map((p) => p.id),
-  )
-  if (plugins().some((p) => p.id === ext.id)) throw Error('Extension ID already exists')
-  const ids = [...installed(), ...(ext.items || [])].map((x) => x.id)
-  if (ids.length > 512) throw Error('Only 512 active items are supported.')
-  if (new Set(ids).size !== ids.length) throw Error('Duplicate custom object ID')
-  if (
-    !confirm(
-      ext.name +
-        ' ' +
-        ext.version +
-        ' by ' +
-        ext.author +
-        '\n' +
-        ext.description +
-        '\nAllow ' +
-        ext.permissions.join(', ') +
-        '?',
-    )
-  )
-    return
-  storeLocal('wd.plugins', [...plugins(), ext])
+// Preserve Phaser IDs, live sprites and undo history across a pack update.
+// Embedded definitions are owned by the open project, never by a watcher.
+function commit(scene, next, changedId) {
+  const active = next.filter((p) => p.enabled)
+  const definitions = [...readLocal('wd.items'), ...active.flatMap((p) => p.items || [])]
+  const ids = new Set(definitions.map((x) => x.id))
+  if (ids.size !== definitions.length) throw Error('Duplicate custom object ID')
+  if (new Set([...ids, ...embedded.map((e) => e.id)]).size > 512) throw Error('Only 512 active items are supported.')
+  const previous = plugins().find((p) => p.id === changedId)
+  const replacement = active.find((p) => p.id === changedId)
+  if (previous?.enabled && !replacement && active.some((p) => p.dependencies.includes(changedId)))
+    throw Error('Disable dependent packs first.')
+  const changed = (replacement?.items || []).filter((e) => !embedded.some((x) => x.id === e.id))
   if (window.isEditor && scene) {
-    for (const x of ext.items || []) attach(scene, x)
+    for (const entry of changed) {
+      const old = definition(itemId(entry.id))
+      if (old && (old.triggerId !== entry.triggerId || !!old.properties?.solid !== !!entry.properties?.solid))
+        throw Error('Exit the editor before changing collisions or trigger types.')
+    }
+  }
+  storeLocal('wd.plugins', next)
+  if (window.isEditor && scene?._toolbox?.scene) {
+    for (const entry of changed) attach(scene, entry)
+    const current = customIds()
+    if (window.selectedObjId >= 1000000000 && !current.includes(window.selectedObjId)) window.selectedObjId = 1
+    if (!current.length && scene._currentBuildCategory === 'custom') {
+      scene._currentBuildCategory = 'blocks'
+      scene._editorPage = 0
+    }
     scene._buildObjectGrid?.()
   }
+  scene?._applyMenuPacks?.(active)
+  window.dispatchEvent(new CustomEvent('webdashers:pack', {
+    detail: { id: changedId, version: replacement?.version, enabled: !!replacement },
+  }))
 }
+
+export function setPack(scene, id, state) {
+  const current = plugins()
+  const ext = current.find((p) => p.id === id)
+  if (!ext) throw Error('Pack is no longer installed.')
+  if (state === 'enable') plugin(ext, enabled().map((p) => p.id))
+  const next = current.filter((p) => state !== 'remove' || p.id !== id)
+    .map((p) => p.id === id ? { ...p, enabled: state === 'enable' } : p)
+  commit(scene, next, id)
+}
+
+export function install(scene, manifest, mode = 'install', approval) {
+  const current = plugins()
+  const ext = plugin(manifest, current.filter((p) => p.enabled && p.id !== manifest.id).map((p) => p.id))
+  const old = current.find((p) => p.id === ext.id)
+  if (old && mode === 'install') throw Error('Extension ID already exists')
+  if (mode === 'hot') {
+    if (!old?.enabled || ext.id !== approval.id || ext.author !== approval.author ||
+        ext.permissions.some((key) => !approval.permissions.includes(key)) ||
+        JSON.stringify(ext.dependencies) !== JSON.stringify(approval.dependencies))
+      throw Error('The identity, permissions or dependencies changed. Review the pack again.')
+  } else {
+    const action = old ? 'Replace ' + old.name + ' with ' : 'Load '
+    if (!confirm(action + ext.name + ' ' + ext.version + ' by ' + ext.author +
+      '?\n' + ext.description + '\nPermissions: ' + (ext.permissions.join(', ') || 'none'))) return false
+  }
+  const next = old ? current.map((p) => p.id === ext.id ? ext : p) : [...current, ext]
+  commit(scene, next, ext.id)
+  return ext
+}
+
 export function manage(scene) {
   const p = sheet(scene, 'Extensions')
   el(p.inner, 'p', 'Install data-only editor packs. Files cannot run scripts or access accounts.')
   const actions = row(p.inner)
+  button(actions, 'Geode', () => window.WD.geode(scene))
   button(actions, 'Install pack', () =>
     choose('.json', async (f) => {
       install(scene, JSON.parse(await f.text()))
@@ -153,21 +191,7 @@ export function manage(scene) {
     el(d, 'summary', ext.name + ' • ' + ext.version + (ext.enabled ? '' : ' • Disabled'))
     el(d, 'p', ext.description + '\nBy ' + ext.author + ' • ' + ext.permissions.join(', '))
     function change(remove) {
-      if (enabled().some((x) => x.dependencies.includes(ext.id)))
-        throw Error('Disable dependent packs first.')
-      if (!remove && !ext.enabled) {
-        plugin(
-          ext,
-          enabled().map((p) => p.id),
-        )
-        if ((ext.items?.length || 0) + installed().length > 512)
-          throw Error('Only 512 active items are supported.')
-        if (ext.items?.some((x) => installed().some((y) => x.id === y.id))) throw Error('Duplicate object ID')
-      }
-      const list = plugins()
-        .filter((x) => !remove || x.id !== ext.id)
-        .map((x) => (x.id === ext.id ? { ...x, enabled: !ext.enabled } : x))
-      storeLocal('wd.plugins', list)
+      setPack(scene, ext.id, remove ? 'remove' : ext.enabled ? 'disable' : 'enable')
       manage(scene)
     }
     const r = row(d)
@@ -194,7 +218,7 @@ export function manage(scene) {
     el(
       p.inner,
       'small',
-      'Disabling or removing items takes effect when you next open the editor. Embedded items stay with their level.',
+      'Disabled items leave the palette. Placed objects and embedded items stay with their level.',
     )
 }
 export function objectPicker(scene) {
@@ -268,9 +292,9 @@ export function properties(scene) {
   const type = def?.triggerId || first.id
   const edits = []
   if (selection.every((x) => x.id === first.id)) {
-    const keys = type === 1935 ? { 120: 'Time multiplier' } : type === 1913 ? { 371: 'Zoom' } : {}
+    const keys = { ...triggerFields[type] }
     if (getObjectFromId(first.id)?.type === 'trigger')
-      Object.assign(keys, { 10: 'Duration', 51: 'Target group', 62: 'Spawn triggered' })
+      Object.assign(keys, { 10: 'Duration', 11: 'Touch triggered', 51: 'Target group', 62: 'Spawn triggered', 87: 'Multi trigger' })
     const fields = row(p.inner)
     for (const [k, label] of Object.entries(keys)) {
       const node = input(fields, label, raw[k], 'number')
@@ -312,8 +336,8 @@ export function properties(scene) {
       if (node.value === '' || node.value === String(raw[k])) continue
       if (
         !Number.isFinite(+node.value) ||
-        +node.value < 0 ||
-        (k === '62' && !['0', '1'].includes(node.value))
+        (+node.value < 0 && !['28','29','68','72','73','176'].includes(k)) ||
+        (['11','62','87'].includes(k) && !['0', '1'].includes(node.value))
       )
         throw Error('Invalid trigger value.')
       values[k] = node.value
@@ -327,4 +351,12 @@ export function properties(scene) {
     p.close()
   })
 }
-export const customIds = () => Array.from(byNumber.keys())
+export const customIds = () => catalog().map((x) => itemId(x.id)).filter(Boolean)
+
+const triggerFields = {
+  901: {28:'Move X',29:'Move Y',30:'Easing'}, 1007:{35:'Opacity'},1049:{56:'Activate group'},
+  1268:{63:'Delay'}, 1346:{68:'Degrees',71:'Center group'}, 1347:{71:'Follow group',72:'X modifier',73:'Y modifier'},
+  1913:{371:'Zoom'},1914:{71:'Camera group',101:'Axis'},1916:{28:'Offset X',29:'Offset Y',101:'Axis'},
+  1935:{120:'Time multiplier'},2015:{68:'Rotation in degrees'},2919:{176:'Grayscale'},2920:{176:'Sepia'},
+  2921:{176:'Invert'},2922:{176:'Hue in degrees'},3029:{533:'Background'},3030:{534:'Ground'},
+}

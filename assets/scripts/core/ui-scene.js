@@ -156,40 +156,17 @@ class UIScene extends Phaser.Scene {
         .setScrollFactor(0).setDepth(100).setOrigin(0, 0).setFlipY(true)
       const cornerBL = this.add.image(0, sh, "GJ_GameSheet03", "GJ_sideArt_001.png")
         .setScrollFactor(0).setDepth(152).setOrigin(0, 1)
-      const treasureroom = this.add.image(1095, 40, "GJ_GameSheet03", "GJ_lock_open_001.png")
-        .setScrollFactor(0).setDepth(104).setInteractive();
-      this._makeBouncyButton(treasureroom, 1, () => this._openSecretVault(), () => this._creatorMenuOpen && !this._secretVaultOverlayObjects && !this._secretVaultTransitioning);
-      const vaultsecret = this.add.image(1095, 601, "GJ_GameSheet03", "secretDoorBtn_closed_001.png")
-        .setScrollFactor(0).setDepth(104).setScale(1);
-      this._applyLockedGray(vaultsecret);
-
       const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_03_001.png")
         .setScrollFactor(0).setDepth(104).setFlipY(true).setFlipX(true)
         .setRotation(Math.PI).setInteractive();
       this._makeBouncyButton(backBtn, 1, () => this._closeCreatorMenu());
 
-      this._creatorOverlayObjects = [overlay, blocker, cornerTL, cornerBL, backBtn, treasureroom, vaultsecret];
+      this._creatorOverlayObjects = [overlay, blocker, cornerTL, cornerBL, backBtn];
 
-      const menuButtons = [
-        "GJ_createBtn_001.png",
-        "GJ_savedBtn_001.png",
-        "GJ_highscoreBtn_001.png",
-        "GJ_challengeBtn_001.png",
-        "GJ_versusBtn_001.png",
-        "GJ_mapBtn_001.png",
-        "GJ_dailyBtn_001.png",
-        "GJ_weeklyBtn_001.png",
-        "GJ_eventBtn_001.png",
-        "GJ_gauntletsBtn_001.png",
-        "GJ_featuredBtn_001.png",
-        "GJ_listsBtn_001.png",
-        "GJ_pathsBtn_001.png",
-        "GJ_mapPacksBtn_001.png",
-        "GJ_searchBtn_001.png",
-      ];
-
+      const actions = ["create","saved","highscore","challenge","versus","map","daily","weekly","event","gauntlets","featured","lists","paths","mapPacks","search"];
+      const menuButtons = actions.map(name => "GJ_" + name + "Btn_001.png");
       const cols = 5;
-      const btnScale = 0.77;
+      const btnScale = 0.82;
       const btnSize = 209 * btnScale;
       const gapX = 18;
       const gapY = 18;
@@ -203,7 +180,7 @@ class UIScene extends Phaser.Scene {
         const row = Math.floor(idx / cols);
         const bx = gridStartX + col * (btnSize + gapX);
         const by = gridStartY + row * (btnSize + gapY);
-        const btn = this.add.image(bx, by, "GJ_GameSheet04", frame)
+        const btn = this.add.image(bx, by, "GJ_GameSheet04", frame).setName("wd-" + actions[idx])
           .setScrollFactor(0).setDepth(104).setScale(btnScale);
         const isSearchButton = frame === "GJ_searchBtn_001.png";
         const isFeaturedButton = frame === "GJ_featuredBtn_001.png";
@@ -242,8 +219,8 @@ class UIScene extends Phaser.Scene {
             this._openSavedLevelsScene(() => this._closeCreatorMenu(true));
           }, () => true);
         } else {
-          btn.postFX.addColorMatrix().grayscale(1);
-          btn.setTint(0xafafaf);
+          btn.setInteractive();
+          this._makeBouncyButton(btn, btnScale, () => WD.creatorFeature(this, actions[idx]), () => !WD.isOpen());
         }
         this._creatorOverlayObjects.push(btn);
       });
@@ -1423,9 +1400,6 @@ class UIScene extends Phaser.Scene {
  const configBtn = this.add.image(centerX - 505, btnY - 200, "GJ_GameSheet03", "sideBtn_config_001.png").setInteractive();
  configBtn.setName("wd-Details");
  this._makeBouncyButton(configBtn,1,()=>WD.run(this,()=>WD.details(this,level)));
- const deathsBtn = this.add.image(centerX - 505, btnY - 0, "GJ_GameSheet04", "sideBtn_death_001.png").setInteractive();
- this._makeBouncyButton(deathsBtn, 1, () => {this.openDeathStats(level);});
- this._applyLockedGray(deathsBtn);
  const settingsBtn = this.add.image(centerX - 505, btnY + 70, "GJ_GameSheet03", "sideBtn_options_001.png").setInteractive();
  this._applyLockedGray(settingsBtn);
  const infoBtn = this.add.image(centerX - 505, btnY + 205, "GJ_GameSheet03", "GJ_infoIcon_001.png").setScrollFactor(0).setScale(1);
@@ -1450,7 +1424,7 @@ class UIScene extends Phaser.Scene {
  this._wdVersionText=versionText;
  const idText = this.add.bitmapText(centerX + 180, subFooterY, "goldFont", `ID: ${level.levelId || "na"}`, 30).setOrigin(0.5).setDepth(152);
 
- container.add([nameBox, titleText, titleCursor, descBox, descText, descCursor, playBtn, editBtn, shareBtn, backBtn, deleteBtn, lengthIcon, lengthLabel, songIcon, songLabel, statusIcon, statusLabel, versionText, idText, cornerBR, cornerBL, exportBtn, copyBtn, infoBtn, configBtn, settingsBtn, deathsBtn]);
+ container.add([nameBox, titleText, titleCursor, descBox, descText, descCursor, playBtn, editBtn, shareBtn, backBtn, deleteBtn, lengthIcon, lengthLabel, songIcon, songLabel, statusIcon, statusLabel, versionText, idText, cornerBR, cornerBL, exportBtn, copyBtn, infoBtn, configBtn, settingsBtn]);
  };
  this._startCreatedLevel = async (level, isEditor, onBeforeRestart = null) => {
         const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
@@ -2349,7 +2323,7 @@ class UIScene extends Phaser.Scene {
 
       const titleMaxLength = 20;
       const titleAllowedChars = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
-      let titleText = String(localStorage.getItem("playerName") || "Player").replace(/\r|\n/g, "").slice(0, titleMaxLength);
+      let titleText = String(WD.displayName()).replace(/\r|\n/g, "").slice(0, titleMaxLength);
       if (!titleText.trim()) titleText = "Player";
       const titleTxt = this.add.bitmapText(sw / 2, 70, "bigFont", titleText, 64)
         .setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(105).setInteractive();
@@ -2369,7 +2343,7 @@ class UIScene extends Phaser.Scene {
         const fullWidth = titleTxt.displayWidth;
         const ratio = titleText.length ? before.length / titleText.length : 0;
         titleCursor.setX(sw / 2 - fullWidth / 2 + fullWidth * ratio + 2);
-        localStorage.setItem("playerName", titleText.trim() ? titleText : "Player");
+        WD.saveName(this, titleText.trim() || "Player");
       };
       const _blurTitle = () => {
         titleFocused = false;
@@ -2424,12 +2398,7 @@ class UIScene extends Phaser.Scene {
       _updateTitleText();
       this._iconOverlayObjects = [overlay, blocker, titleTxt, titleCursor];
 
-      const secretCoinIcon = this.add.image(sw - 45, 35, "GJ_GameSheet03", "GJ_coinsIcon_001.png").setScrollFactor(0).setDepth(105).setScale(0.8);
-      const secretCoinText = this.add.bitmapText(sw - 71, 35, "bigFont", String(window._totalsecretcoins || 0), 32).setOrigin(1, 0.5).setScrollFactor(0).setDepth(105);
-      const userCoinIcon = this.add.image(sw - 45, 80, "GJ_GameSheet03", "GJ_coinsIcon2_001.png").setScrollFactor(0).setDepth(105).setScale(0.8);
-      const userCoinText = this.add.bitmapText(sw - 71, 80, "bigFont", String(window._totalusercoins || 0), 32).setOrigin(1, 0.5).setScrollFactor(0).setDepth(105);
-      this._iconOverlayObjects.push(secretCoinIcon, secretCoinText,userCoinIcon, userCoinText);
-
+      this._iconOverlayObjects.push(WD.garageProgress(this, sw));
       const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_03_001.png")
         .setScrollFactor(0).setDepth(104).setFlipY(true)
         .setFlipX(true)
@@ -2437,13 +2406,6 @@ class UIScene extends Phaser.Scene {
       this._iconOverlayObjects.push(backBtn);
       this._makeBouncyButton(backBtn, 1, () => this._closeIconSelector());
 
-      const Pathicon = this.add.image(60, 165, "GJ_GameSheet03", "GJ_shardsBtn_001.png")
-        .setScrollFactor(0).setDepth(104)
-        .setInteractive();
-      this._applyLockedGray(Pathicon);
-      this._iconOverlayObjects.push(Pathicon);
-      /*this._makeBouncyButton(Pathicon, 1, () => this.openshardmenu());
-     */
       const topBarHeight = 110;
       const lineY = topBarHeight + 100;
       const linePadding = 150;
@@ -3928,11 +3890,6 @@ class UIScene extends Phaser.Scene {
  staticGround2Tiles.push(gt2);
  }
  }
- const deathsBtn = this.add.image(sw - 40, + 120, "GJ_GameSheet04", "sideBtn_death_001.png")
- .setScrollFactor(0).setDepth(200)
- .setInteractive();
- this._makeBouncyButton(deathsBtn, 1, () => this.openDeathStats());
- this._applyLockedGray(deathsBtn);
   const infoBtn = this.add.image(sw - 40, 40, "GJ_GameSheet03", "GJ_infoIcon_001.png")
  .setScrollFactor(0).setDepth(152)
  .setInteractive();
@@ -3976,7 +3933,7 @@ class UIScene extends Phaser.Scene {
  const arrowL = this.add.image(55, cy - 15, "GJ_GameSheet03", "navArrowBtn_001.png").setScrollFactor(0).setDepth(154).setScale(1.1).setFlipX(true).setInteractive();
  const arrowR = this.add.image(sw - 55, cy - 15, "GJ_GameSheet03", "navArrowBtn_001.png").setScrollFactor(0).setDepth(154).setScale(1.1).setFlipX(false).setInteractive();
  const allLevels = window.allLevels || [];
- const _hiddenLevels = ["level_22", "level_67"];
+ const _hiddenLevels = ["level_67"];
  const visibleLevels = allLevels.filter(level => !(level && _hiddenLevels.includes(level[2])));
  const pageCount = visibleLevels.length + 1;
  let currentPageIndex = visibleLevels.findIndex(l => l[2] === window.currentlevel[2]);
@@ -4451,7 +4408,7 @@ class UIScene extends Phaser.Scene {
  const inputBlocker = this.add.zone(cx, cy, sw, sh)
  .setScrollFactor(0).setDepth(151).setInteractive();
  inputBlocker.on("pointerdown", onDragStart);
- this._levelSelectStaticObjs = [overlay, inputBlocker, tableBottom, ...staticGroundTiles, ...staticGround2Tiles, staticFloorLine, cornerBL, cornerBR, backBtn, infoBtn, arrowL, arrowR, cardSlideContainer, cardHit, downloadsoundtrack, soundtrackHitbox, deathsBtn];
+ this._levelSelectStaticObjs = [overlay, inputBlocker, tableBottom, ...staticGroundTiles, ...staticGround2Tiles, staticFloorLine, cornerBL, cornerBR, backBtn, infoBtn, arrowL, arrowR, cardSlideContainer, cardHit, downloadsoundtrack, soundtrackHitbox];
  this._levelSelectSwitchLevel = switchLevel;
  this._levelSelectDotObjs = dotObjs;
  this._levelSelectCardContent = cardContentObjs;
@@ -6155,60 +6112,7 @@ class UIScene extends Phaser.Scene {
     });
   }
   _buildNewgroundsPopup() {
-    if (this._newgroundsPopup || window.levelID) return;
-    const xPos = screenWidth / 2;
-    const centerY = screenHeight / 2;
-    this._newgroundsPopup = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
-    const background = this.add.rectangle(xPos, centerY, screenWidth, screenHeight, 0, 100 / 255);
-    background.setInteractive();
-    this._newgroundsPopup.add(background);
-    const bounceContainer = this.add.container(xPos, centerY).setScale(0);
-    this._newgroundsPopup.add(bounceContainer);
-    const cornerRadius = this.textures.get("square01_001").source[0].width * 0.325;
-    const panelBg = this._drawScale9(0, 0, 460, 240, "square01_001", cornerRadius, 16777215, 1);
-    bounceContainer.add(panelBg);
-    const title = this.add.bitmapText(0, -76, "goldFont", "Newgrounds", 40).setOrigin(0.5, 0.5);
-    bounceContainer.add(title);
-    const body = this.add.text(0, -10, "Visit Newgrounds to find awesome\nmusic?", {
-      fontSize: "25px",
-      fontFamily: "Arial, sans-serif",
-      color: "#ffffff",
-      align: "center"
-    }).setOrigin(0.5, 0.5);
-    bounceContainer.add(body);
-    const cancelGroup = this.add.container(-70, 65);
-    const cancelBtnW = 165, cancelBtnH = 55;
-    const cancelBtnBorder = this.textures.get("GJ_button01").source[0].width * 0.3;
-    const cancelBtn9 = this._drawScale9(0, 0, cancelBtnW, cancelBtnH, "GJ_button01", cancelBtnBorder, 0xffffff, 1);
-    const cancelBtn = this.add.rectangle(0, 0, cancelBtnW, cancelBtnH).setInteractive();
-    cancelGroup.add(cancelBtn9);
-    cancelGroup.add(cancelBtn);
-    const cancelLabel = this.add.bitmapText(-2, -3, "goldFont", "Cancel", 38).setOrigin(0.5, 0.5);
-    cancelGroup.add(cancelLabel);
-    bounceContainer.add(cancelGroup);
-    cancelBtn.on("pointerdown", () => { cancelGroup._pressed = true; this.tweens.killTweensOf(cancelGroup); this.tweens.add({ targets: cancelGroup, scaleX: 1.26, scaleY: 1.26, duration: 300, ease: "Bounce.Out" }); });
-    cancelBtn.on("pointerout", () => { if (cancelGroup._pressed) { cancelGroup._pressed = false; this.tweens.killTweensOf(cancelGroup); this.tweens.add({ targets: cancelGroup, scaleX: 1, scaleY: 1, duration: 400, ease: "Bounce.Out" }); } });
-    cancelBtn.on("pointerup", () => { if (cancelGroup._pressed) { cancelGroup._pressed = false; this.tweens.killTweensOf(cancelGroup); cancelGroup.setScale(1); this._closeNewgroundsPopup(); } });
-    const openGroup = this.add.container(90, 65);
-    const openBtnW = 125, openBtnH = 55;
-    const openBtnBorder = this.textures.get("GJ_button01").source[0].width * 0.3;
-    const openBtn9 = this._drawScale9(0, 0, openBtnW, openBtnH, "GJ_button01", openBtnBorder, 0xffffff, 1);
-    const openBtn = this.add.rectangle(0, 0, openBtnW, openBtnH).setInteractive();
-    openGroup.add(openBtn9);
-    openGroup.add(openBtn);
-    const openLabel = this.add.bitmapText(-2, -3, "goldFont", "Open", 39).setOrigin(0.5, 0.5);
-    openGroup.add(openLabel);
-    bounceContainer.add(openGroup);
-    openBtn.on("pointerdown", () => { openGroup._pressed = true; this.tweens.killTweensOf(openGroup); this.tweens.add({ targets: openGroup, scaleX: 1.26, scaleY: 1.26, duration: 300, ease: "Bounce.Out" }); });
-    openBtn.on("pointerout", () => { if (openGroup._pressed) { openGroup._pressed = false; this.tweens.killTweensOf(openGroup); this.tweens.add({ targets: openGroup, scaleX: 1, scaleY: 1, duration: 400, ease: "Bounce.Out" }); } });
-    openBtn.on("pointerup", () => { if (openGroup._pressed) { openGroup._pressed = false; this.tweens.killTweensOf(openGroup); openGroup.setScale(1); this._closeNewgroundsPopup(); window.open("https://www.newgrounds.com/audio", "_blank"); } });
-    this.tweens.add({
-      targets: bounceContainer,
-      scale: { from: 0, to: 1 },
-      duration: 660,
-      ease: "Elastic.Out",
-      easeParams: [1, 0.6]
-    });
+    WD.music(this);
   }
   _buildNewsPopup() {
     if (this._newsPopup) return;
@@ -6622,11 +6526,6 @@ class UIScene extends Phaser.Scene {
     } else if (S.labelText) {
       panelGroup.add(this.add.bitmapText(xPos, _nt + 60, "goldFont", S.labelText, 52).setOrigin(0.5, 0.5));
     }
-
-    const safeBtn = this.add.image(_nr - 20, _nt + 15, "GJ_GameSheet04", "GJ_safeBtn_001.png").setOrigin(1, 0);
-    safeBtn.postFX.addColorMatrix().grayscale(1);
-    safeBtn.setTint(0xafafaf);
-    panelGroup.add(safeBtn);
 
     const closeBtn = this.add.image(_nl + 20, _nt + 20, "GJ_WebSheet", "GJ_closeBtn_001.png").setInteractive();
     panelGroup.add(closeBtn);
@@ -9823,14 +9722,7 @@ class UIScene extends Phaser.Scene {
       { label: "Total Deaths:",      value: String(this._totalDeaths || 0) },
       { label: "Collected Secret Coins:",   value: String(window._totalsecretcoins || 0) },
       { label: "Collected User Coins:",   value: String(window._totalusercoins || 0) },
-      { label: "???:", value: String(window._totalOrbs || '?') },
-      { label: "???:", value: String(window._totalStars || '?') },
-      { label: "???:", value: String(window._totalDiamonds || '?') },
-      { label: "???:", value: String(window._totalOnlineLvls || '?') },
-      { label: "???:", value: String(window._totalDemonLvls || '?') },
-      { label: "???:", value: String(window._totalDailyLvls || '?') },
-      { label: "???:", value: String(window._totalMatPats || '?') },
-
+      ...WD.statRows(),
     ];
     statsMinScrollY = Math.min(-220, statsViewportBottom - (_rowPanelTop + rows.length * _rowH) - 10);
     rows.forEach((row, index) => {
@@ -10250,7 +10142,7 @@ class UIScene extends Phaser.Scene {
     }
     return _lengthValues[lengthIdx] || "Tiny";
   }
-  _openOnlineLevelsScene(params = {}, onCovered = null) {
+  _openOnlineLevelsScene(params = {}, onCovered = null, onBack = null) {
     if (this._onlineLevelsOverlay) return;
 
     const sw = screenWidth;
@@ -10261,6 +10153,7 @@ class UIScene extends Phaser.Scene {
       180,
       () => {
         this._onlineLevelsOverlay = null;
+        if (onBack) return onBack();
         if (isFeatured) {
           this._openCreatorMenu();
         } else {
@@ -10528,7 +10421,7 @@ class UIScene extends Phaser.Scene {
         closeOverlay(false, () => {
           this._onlineLevelsOverlay = null;
           this._closeOnlineLevelsOverlay = null;
-          this._openPlayMenu(() => this._openOnlineLevelsScene(params));
+          this._openPlayMenu(() => this._openOnlineLevelsScene(params, null, onBack));
         });
       });
 
@@ -10618,7 +10511,8 @@ class UIScene extends Phaser.Scene {
           for (let i = 0; i + 1 < sp.length; i += 2) sm[sp[i]] = sp[i + 1];
           if (sm["1"]) songMap[sm["1"]] = sm["2"] || "";
         }
-        const total = parseInt(pageInfo[0]) || 0;
+        // The server can report three results for a five-level gauntlet.
+        const total = params.type === 10 ? levelStrs.length : parseInt(pageInfo[0]) || 0;
         const offset = parseInt(pageInfo[1]) || 0;
         const count = parseInt(pageInfo[2]) || 10;
         const start = offset + 1;

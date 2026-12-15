@@ -119,7 +119,12 @@ export function gameButton(scene, container, x, y, label, callback, width = 128,
   return bg
 }
 export function readLocal(key, initial = []) {
-  return JSON.parse(localStorage.getItem(key) ?? 'null') ?? initial
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? 'null') ?? initial
+    return Array.isArray(initial) && !Array.isArray(value) ? initial : value
+  } catch {
+    return initial
+  }
 }
 export function storeLocal(key, entries) {
   localStorage.setItem(key, JSON.stringify(entries))

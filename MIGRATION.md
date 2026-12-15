@@ -15,7 +15,10 @@ Use a recent Node.js release with npm. Run `npm ci` followed by `npm start` at t
 | Editor | Use Find to filter by object or category, then select a result in the build grid. The Items tab appears for custom definitions. Select in Edit mode and open Fields to inspect properties and edit supported fields. Save and Play reloads trigger changes. Pause → Export saves first. |
 | Search | Enter a name or level ID. Use filters and page arrows, or open Featured. Click a creator with a public account ID to refresh their profile. My Levels searches local collections. |
 | Settings → Account | View the local player and look up public GD statistics by account ID. Pin a profile to refresh public data on opening Account. Clear saved ID removes the bookmark. |
-| Settings → Graphics | Toggle particles and the monitor. It samples Phaser FPS, frame time, page loading time, the last GD request, texture count and JS heap when available. |
+| Creator | Scores, Gauntlets, Lists and Map Packs request public game data. Versus is a two-player game on one device. The Map, Quests, Paths and garage rewards use local progress. Quests refresh at midnight UTC. |
+| Music | Use the music button on the main menu or pause the editor. Enter a game-approved Newgrounds song ID, choose Look up and Download. Preview saved songs here, or select Use song from the editor. Connect the companion if the browser cannot reach the service. |
+| Geode | Browse Installed, Featured, Download and Recent. Drop a package or choose Custom load. Hotload watches a compatible web pack for the current session. Native downloads require desktop Geode. See [examples](SDK.md#custom-load-and-hotloading). |
+| Settings → Graphics | Super Unload releases unused art and audio after a level. Free memory also clears cached responses from the menu. Toggle particles and the monitor. It samples Phaser FPS, frame time, page loading time, the last GD request, texture count and JS heap when available. |
 | Settings → Packs | Add items or install, review and disable JSON packs. See the [developer guide](SDK.md). |
 
 ### Local saves
@@ -28,7 +31,7 @@ In a second terminal, run `npm run companion`. The Windows default is `I:/Steam/
 
 Choose **Settings → Geode → Connect** and allow access to the local network if the browser requests it. This opts into scanning when the panel opens and routing supported public GD queries through the loopback service. Use Disconnect to forget this preference and Ctrl+C to stop the service. The browser can also import explicitly selected `.geode` packages and `mod.json` files.
 
-The companion reads root manifests from packages in `geode/mods`. Package presence does not establish that a mod is enabled or loaded. Check declared Windows targets, required dependencies and simple semantic versions in the panel. Exported settings are JSON drafts based on manifest defaults. The companion never executes a mod, installs packages, reads player saves or writes game files. If Geode is absent, the public relay can still run.
+The companion reads root manifests, optional web packs and small logos from packages in `geode/mods`. Package presence does not establish that a mod is enabled or loaded. Check declared Windows targets, required dependencies and simple semantic versions in the panel. Exported settings are JSON drafts based on manifest defaults. The companion never executes a mod, installs packages, reads player saves or writes game files. If Geode is absent, the public relay can still run.
 
 ### File and gameplay compatibility
 
@@ -36,7 +39,7 @@ The reader checks content before choosing a decoder. It accepts a single GD XML 
 
 Limits are 32 MiB per file or inflated layer, 300,000 records and 1 MiB per record. ZIP/GMD2, binary plists, save databases, ambiguous dictionaries and unsupported project schemas are rejected. Decoding, validation, spatial sorting and compression use workers. The editor builds large levels over multiple frames. XML parsing, texture creation, previews and individual edits still use the main thread. Device memory and browser storage quotas matter.
 
-The compatibility target uses game family 22 and binary 51. A game family alone cannot identify a patch release. The existing Phaser runtime handles its supported objects and triggers, with added camera zoom and time-warp editing. Zoom uses linear interpolation between 0.25× and 4×. Preserving a property is separate from playing its effect. Unknown objects, shaders, camera effects, platformer behavior and physics may differ from desktop GD. A browser round trip cannot confirm desktop acceptance.
+The compatibility target uses game family 22 and binary 51. A game family alone cannot identify a patch release. The existing Phaser runtime handles its supported objects and triggers, including zoom, time warp and [additional trigger handlers](SDK.md#register-an-item). Zoom uses linear interpolation between 0.25× and 4×. Preserving a property is separate from playing its effect. Unknown objects, shaders, camera effects, platformer behavior and physics may differ from desktop GD. A browser round trip cannot confirm desktop acceptance.
 
 ### Public services and accounts
 

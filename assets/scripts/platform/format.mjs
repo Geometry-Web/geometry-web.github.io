@@ -1,9 +1,9 @@
-import { item } from './extensions.mjs'
+import { item } from './extensions.mjs?v=3'
 const integers = new Set(['k1', 'k6', 'k8', 'k16', 'k17', 'k23', 'k42', 'k45', 'k48', 'k50', 'k60'])
 const utf8 = new TextEncoder()
 export function codec(op, value) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./codec.js', import.meta.url))
+    const worker = new Worker(new URL('./codec.js?v=3', import.meta.url))
     worker.onerror = (e) => {
       worker.terminate()
       reject(Error(e.message || 'Codec failed'))

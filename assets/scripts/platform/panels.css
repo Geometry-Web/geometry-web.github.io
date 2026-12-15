@@ -68,9 +68,16 @@
   overflow-wrap: anywhere;
 }
 .gj-sheet section > * + *,
-.gj-sheet details > * + * {
+.gj-sheet details > * + *,
+.gj-sheet .wd-collection + .wd-collection {
   margin-top: 10px;
 }
+.gj-sheet .wd-collection { padding: 8px 10px; background: #3b1c2260; border-radius: 8px }
+.gj-sheet .wd-collection b { flex: 1; min-width: 8em; color: #ffe584 }
+.gj-sheet .wd-route { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 9px }
+.gj-sheet .wd-route button { white-space: pre-line; font-size: .9em }
+.gj-sheet .wd-route button.finished { --green: #36eaff }
+.gj-sheet audio { margin-top: 12px; max-width: 100% }
 .gj-sheet .milestone {
   display: grid;
   align-items: center;

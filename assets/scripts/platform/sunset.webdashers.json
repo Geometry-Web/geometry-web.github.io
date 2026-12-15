@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "workshop.sunset",
+  "name": "Sunset",
+  "author": "WEB DASHERS",
+  "version": "1.0.0",
+  "gd": "2.209",
+  "description": "Colors the main menu. Change the colors and save to try hotloading.",
+  "dependencies": [],
+  "permissions": ["menu"],
+  "menu": { "background": "#ff8642", "ground": "#d94a73", "particles": true }
+}

@@ -40,6 +40,11 @@ export function results(text) {
 }
 
 const routes = new Set([
+  '/getGJScores20.php',
+  '/getGJMapPacks21.php',
+  '/getGJGauntlets21.php',
+  '/getGJLevelLists.php',
+  '/getGJSongInfo.php',
   '/downloadGJLevel22.php',
   '/getGJLevels21.php',
   '/getGJDailyLevel.php',
@@ -87,7 +92,7 @@ export function publicData(path, params = {}, refresh = false) {
       if (path === '/getGJDailyLevel.php' && !/^\d+\|\d+/.test(text))
         throw Error('Unexpected timed level response')
       status.message = 'GD response received'
-      if (text.length < 2000000 && +query.get('levelID') >= 0 && path !== '/getGJDailyLevel.php') {
+      if (text.length < 2000000 && +query.get('levelID') >= 0 && !['/getGJDailyLevel.php', '/getGJSongInfo.php'].includes(path)) {
         if (cache.size >= 12) cache.delete(cache.keys().next().value)
         cache.set(key, { data: text, time: Date.now() })
       }
@@ -136,3 +141,5 @@ export function profile(text, id) {
     moons: map[52],
   }
 }
+
+export function clearResponses() { cache.clear() }

@@ -1,0 +1,138 @@
+.gj-sheet.ge-manager {
+  --panel: #1c1428;
+  --ge-size: clamp(12px, 2.55vmin, 20px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 1vmin;
+  color: white;
+  background: linear-gradient(#160d25, #512c72);
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 1.5vmin 2vw;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: var(--ge-size);
+  text-shadow: 0 2px 1px #090513;
+}
+.ge-waves, .ge-waves i { position: absolute; pointer-events: none; inset: 0; z-index: -1 }
+.ge-waves i { top: auto; height: 62%; background: #a268ed42; mask: url('../../geode/swelve-layer0.png') center / 100% 100% }
+.ge-waves i:nth-child(2) { height: 52%; mask-image: url('../../geode/swelve-layer1.png') }
+.ge-waves i:nth-child(3) { height: 35%; mask-image: url('../../geode/swelve-layer2.png') }
+.ge-waves i:nth-child(4) { height: 21%; mask-image: url('../../geode/swelve-layer3.png') }
+.ge-manager header, .ge-manager section, .ge-manager footer { width: min(95vw, 128vh, 1080px) }
+.ge-manager header { justify-content: center }
+.ge-manager header h2.bitmap canvas { height: 6vmin }
+.ge-manager header button.cancel { position: absolute; top: 2vmin; left: 2.5vmin; background: none; padding: 0; border: 0; box-shadow: none; width: auto }
+.ge-manager section {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  background: var(--panel);
+  padding: 0 1.1em .35em;
+  overflow: visible;
+  min-height: 0;
+  position: relative;
+  border: .65em solid #3e2d57;
+  border-radius: .4em;
+  box-shadow: 0 0 0 3px #080411, 0 0 0 5px white, 0 6px 0 5px #100b1a88;
+  margin: 3.15em 0 .5em;
+}
+.ge-manager section > * + * { margin: 0 }
+.ge-manager section:after, .ge-manager section:before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  background: url('../../geode/APISheet.png') no-repeat;
+  background-size: 106.19% auto;
+  width: 102%;
+  left: -1%;
+  z-index: 1;
+}
+.ge-manager section:before { aspect-ratio: 825/120; background-size: 105.82% auto; background-position: 0 66.42%; top: -1.65em; clip-path: inset(0 0 48% 0) }
+.ge-manager section:after { aspect-ratio: 778/70; background-size: 112.2% auto; background-position: 0 35.79%; top: 99%; transform: scaleY(.45); transform-origin: top }
+.ge-manager nav { margin-top: -4.18em; display: flex; gap: .32em; align-self: start; min-height: 3em }
+.ge-manager button, .ge-manager .ge-open {
+  font: 900 .97em/1.12 'Trebuchet MS', system-ui, sans-serif;
+  color: #fff;
+  border: .54em solid transparent;
+  border-image: url('../../geode/GE_button_01.png') 15 fill;
+  text-shadow: 0 2px #080613, 1px 0 #080613, -1px 0 #080613;
+  padding: .1em .5em;
+  box-shadow: none;
+  background: none;
+  min-height: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ge-manager button[hidden] { display: none }
+.ge-manager button:focus-visible,.ge-manager summary:focus-visible { outline: 3px solid #ffdc26; outline-offset: 2px }
+.ge-manager nav button { display: flex; align-items: center; justify-content: center; gap: .35em; flex: 1; border-image-source: url('../../geode/GE_button_05.png'); padding: .25em .4em .55em; font-size: 1.05em }
+.ge-manager nav button[aria-pressed=true],.ge-manager button[aria-pressed=true],.ge-manager .ge-actions button:nth-child(2) { border-image-source: url('../../geode/GE_button_03.png') }
+.ge-manager .ge-controls { display: flex; gap: .4em; align-items: center; position: relative; z-index: 2; margin: .65em 0 .5em }
+.ge-controls label { font-size: 0; flex: 1; min-width: 0 }
+.ge-controls label input { font-size: var(--ge-size); border: 2px solid #614c78; padding: .48em .75em; background: #100b1b; color: white; width: 100%; margin: 0 }
+.ge-manager button.ge-view { display: grid; place-content: center; width: 2.5em; height: 2.5em; padding: 0; border-image-source: url('../../geode/GE_button_05.png') }
+.ge-manager .ge-list { position: relative; z-index: 2; overflow: auto; overscroll-behavior: contain; scrollbar-color: #b996f0 #140d21; padding-right: .25em }
+.ge-manager details.ge-entry { background: linear-gradient(130deg, #443458, #2d2240); margin-bottom: .36em; padding: .45em .68em; box-shadow: inset 0 1px #ffffff28, 0 2px #10091d }
+.ge-manager details > summary { color: white; display: flex; align-items: center; gap: .8em; list-style: none }
+.ge-manager details > summary::-webkit-details-marker {display: none}
+.ge-manager summary .ge-label { min-width: 0; flex: 1 }
+.ge-label > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.ge-label b { font-weight: 1000; font-size: 1.18em }
+.ge-label span { color: #ffdc75; font-size: .85em }
+.ge-manager .ge-label small { color: #e2d6fa; font-size: .83em }
+.ge-manager .ge-logo { width: 4em; height: 4em; flex: none; border-radius: .65em; background: url('../../geode/LogoSheet.png') 34.55% 0 / 214% auto }
+.ge-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit }
+.ge-manager .ge-logo.loaded { background: none }
+.ge-state { font-size: .83em; color: #ddd2f4 }
+.ge-state.active { color: #a9fb70 }
+.ge-manager .warn { color: #ffb776 }
+.ge-manager .ge-info { padding: .65em; border-radius: .5em; background: #181221 }
+.ge-manager .ge-info > * + * { margin-top: .6em }
+.ge-manager .ge-info p { font: inherit }
+.ge-manager .ge-empty { text-align: center; margin: auto; padding: 1.1em; grid-column: 1/-1 }
+.ge-manager .ge-empty p { font-size: .95em; margin: .55em auto; max-width: 36em }
+.ge-manager .ge-empty h3 { font-size: 1.35em }
+.ge-manager .ge-empty button { margin-top: .6em }
+.ge-manager .ge-bottom, .ge-actions { display: flex; justify-content: center; gap: .8em; align-items: center; flex-wrap: wrap }
+.ge-manager .ge-bottom { margin-top: .25em; font-size: .85em; height: 2.4em }
+.ge-manager .ge-bottom button { padding: 0 .3em }
+.ge-manager footer { margin-top: 1.4em; flex-direction: column-reverse; gap: .3em }
+.ge-manager footer output { color: #fff1bc; text-align: center; font-size: .84em; max-height: 3em; overflow: auto }
+.ge-list[data-layout=compact] .ge-logo { width: 2em; height: 2em }
+.ge-list[data-layout=compact] .ge-label small { display: none }
+.ge-list[data-layout=grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5em, 1fr)); align-content: start; gap: .5em }
+.ge-list[data-layout=grid] details[open] { grid-column: 1/-1 }
+.ge-list[data-layout=grid] summary { flex-direction: column; text-align: center; gap: .25em }
+.ge-list[data-layout=grid] .ge-label { max-width: 100% }
+.ge-list[data-layout=grid] .ge-open { display: none }
+.ge-sprite { display:inline-block; width:1.32em; height:1.32em; background: url('../../geode/APISheet.png') no-repeat; flex: none }
+.ge-back { width: 7vmin; height: 7vmin; background-position: 72.7% 3.7%; background-size: 970% auto; filter: hue-rotate(-67deg); clip-path: inset(9% 0 6%) }
+.ge-install { background-position: 100% 13.18%; background-size: 1950% }
+.ge-world { background-position: 87.8% 13.8%; background-size: 974% }
+.ge-grid { background-position: 94.2% 13.3%; background-size: 1905% }
+.ge-featured { background-position: 36.4% 80.2%; background-size: 1030% }
+.ge-reload { background-position: 16.3% 74.1%; background-size: 1350% }
+.ge-mark { background: url('../../geode/LogoSheet.png') 35% 0 / 214% auto; width: 4.8em; height: 4.8em }
+.ge-recent { background: linear-gradient(#ffdc40,#ffdc40) 50% 27% / 13% 45% no-repeat,linear-gradient(40deg, transparent 45%, #ffdc40 46% 66%,transparent 67%) 88% 88% / 50% 48% no-repeat; border-radius: 50%; border: .16em solid #ffdc40 }
+.ge-list.ge-sprite, .ge-compact { background: repeating-linear-gradient(white 0 22%, transparent 22% 38%); height: 1.1em }
+.ge-compact { background: repeating-linear-gradient(white 0 14%, transparent 14% 28%) }
+@media(max-width: 680px) {
+  .ge-manager nav { gap: .14em }
+  .ge-manager nav button { font-size: .84em; padding: .15em .08em }
+  .ge-manager nav .ge-sprite, .ge-state { display: none }
+  .ge-manager section { padding-inline: .45em }
+  .ge-actions { gap: .14em; font-size: .86em }
+  .ge-manager .ge-logo { width: 3em; height: 3em }
+  .ge-manager section:before { top: -1em }
+  .ge-manager section { margin-top: 4.3em }
+}
+@media(max-height: 470px) {
+  .ge-manager section { margin-top: 4em }
+  .ge-manager footer { margin-top: .9em }
+  .ge-manager .ge-empty .ge-mark { display: none }
+}

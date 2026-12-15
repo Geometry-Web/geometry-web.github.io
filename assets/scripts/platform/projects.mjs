@@ -1,6 +1,6 @@
-import { el, row, input, button, choose, download, sheet, run, readLocal, storeLocal } from './controls.mjs'
-import { codec, read, raw, write } from './format.mjs'
-import { installed, prepareItems, definition } from './items.mjs'
+import { el, row, input, button, choose, download, sheet, run, readLocal, storeLocal } from './controls.mjs?v=3'
+import { codec, read, raw, write } from './format.mjs?v=3'
+import { installed, prepareItems, definition } from './items.mjs?v=3'
 const encoder = new TextEncoder()
 const levels = () => readLocal('created_levels')
 let database
@@ -144,6 +144,7 @@ function preview(p, l) {
 const supported = new Set([
   29, 30, 31, 34, 901, 1007, 1346, 1006, 1268, 1616, 1814, 1347, 1816, 1815, 1049, 1520, 1612, 1613, 1585,
   1812, 1595, 1817, 1611, 1811, 1935, 1913,
+  1914, 1916, 2015, 2919, 2920, 2921, 2922, 3029, 3030, 3600,
 ])
 export async function importFile(scene, f, original) {
   if (f.size > 33554432) throw Error('File exceeds 32 MiB.')
@@ -163,54 +164,8 @@ export async function importFile(scene, f, original) {
   p.status.textContent = 'Ready to add to My Levels'
   button(p.footer, 'Import', async () => {
     p.status.textContent = 'Saving…'
-    const packed = await codec('pack', raw(l))
-    if (!p.root.open) return
-    const official = Number(m.k8) || 0,
-      custom = Number(m.k45) || 0
-    const songId = custom > 0 ? custom : -official - 1
-    const level = {
-      fileKey: crypto.randomUUID(),
-      sourceKey: crypto.randomUUID(),
-      levelName: m.k2 || f.name,
-      importTitle: m.k2 || f.name,
-      creator: m.k5 || '',
-      importCreator: m.k5 || '',
-      description: m.k3 || '',
-      importDescription: m.k3 || '',
-      songId,
-      importSong: songId,
-      song: custom > 0 ? 'NG#' + custom : window.allLevels[official]?.[1] || 'Track ' + official,
-      levelId: m.k1 || null,
-      creatorId: m.k6,
-      accountId: m.k60,
-      levelLength: Number(m.k23) || 0,
-      normalBest: 0,
-      practiceBest: 0,
-      version: Number(m.k16) || 1,
-      importVersion: Number(m.k16) || 1,
-      status: 'Unverified',
-      collection: collection.value.trim(),
-      filename: f.name,
-    }
-    try {
-      await file(level.sourceKey, {
-        original: original || l.original,
-        xml: l.xml,
-        initial: l.initial,
-        format: l.format,
-        encoding: l.encoding,
-      })
-      await file(level.fileKey, { packed, items: l.embedded })
-      if (!p.root.open) {
-        await forget(level)
-        return
-      }
-      level.createdId = scene._getNextLocalId()
-      storeLocal('created_levels', [...levels(), level])
-    } catch (e) {
-      await forget(level)
-      throw e
-    }
+    const level = await persist(scene, l, f.name, collection.value.trim(), original, () => p.root.open)
+    if (!level) return
     p.close()
     scene._wdFilter = ''
     if (scene._editorOverlay) scene._closeEditorMenu(false, () => scene._openLevelView(level))
@@ -474,3 +429,111 @@ export function thumbnail(scene, url, x, y) {
   if (/^data:image\/(webp|png|jpeg);base64,/.test(url)) source.src = url
   return image
 }
+
+async function persist(scene, l, filename, collection, original, open = () => true) {
+  const m = l.meta
+  const packed = await codec('pack', raw(l))
+  if (!open()) return
+  const official = Number(m.k8) || 0,
+    custom = Number(m.k45) || 0
+  const songId = custom > 0 ? custom : -official - 1
+  const level = {
+    fileKey: crypto.randomUUID(),
+    sourceKey: crypto.randomUUID(),
+    levelName: m.k2 || filename,
+    importTitle: l.initial.k2 || filename,
+    creator: m.k5 || '',
+    importCreator: m.k5 || '',
+    description: m.k3 || '',
+    importDescription: l.initial.k3 || '',
+    songId,
+    importSong: songId,
+    song: custom > 0 ? 'NG#' + custom : window.allLevels[official]?.[1] || 'Track ' + official,
+    levelId: m.k1 || null,
+    creatorId: m.k6,
+    accountId: m.k60,
+    levelLength: Number(m.k23) || 0,
+    normalBest: 0,
+    practiceBest: 0,
+    version: Number(m.k16) || 1,
+    importVersion: Number(m.k16) || 1,
+    status: 'Unverified',
+    collection,
+    filename,
+  }
+  try {
+    await file(level.sourceKey, {
+      original: original || l.original,
+      xml: l.xml,
+      initial: l.initial,
+      format: l.format,
+      encoding: l.encoding,
+    })
+    await file(level.fileKey, { packed, items: l.embedded })
+    if (!open()) {
+      await forget(level)
+      return
+    }
+    level.createdId = scene._getNextLocalId()
+    storeLocal('created_levels', [...levels(), level])
+  } catch (e) {
+    await forget(level)
+    throw e
+  }
+  return level
+}
+
+function lookup(id) {
+  const level = levels().find((l) => String(l.createdId) === String(id))
+  if (!level) throw Error('Unknown local level')
+  return level
+}
+function summary({ createdId, levelName, description, creator, collection, songId, version }) {
+  return { id: createdId, name: levelName, description, creator, collection, songId, version }
+}
+async function parseSource(data, name) {
+  const bytes = typeof data === 'string' ? encoder.encode(data) : data instanceof Blob ?
+    new Uint8Array(await data.arrayBuffer()) : data
+  if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > 33554432)
+    throw Error('Expected level text, bytes or a file up to 32 MiB.')
+  return read(bytes, name)
+}
+export const levelsAPI = Object.freeze({
+  list: () => levels().map(summary),
+  async get(id) {
+    const level = lookup(id)
+    const data = await unpackProject(level)
+    return { ...summary(level), raw: raw(data), items: data.embedded, meta: data.meta }
+  },
+  async validate(data) {
+    const result = await parseSource(data)
+    return { objects: result.sorted.length, format: result.format, unknown: result.unknown, meta: result.meta }
+  },
+  async create({ data, name, description, collection = '' }) {
+    const scene = window._gameScene
+    if (!scene?._getNextLocalId) throw Error('Wait for the main menu.')
+    const level = await parseSource(data, data?.name || 'Untitled')
+    if (name != null) {
+      level.meta.k2 = String(name).trim().slice(0, 100)
+      if (!level.meta.k2) throw Error('Missing level name')
+    }
+    if (description != null) level.meta.k3 = String(description).slice(0, 1000)
+    const saved = await persist(scene, level, data.name || 'custom.txt', String(collection).slice(0, 100))
+    return summary(saved)
+  },
+  update(id, changes) {
+    const original = lookup(id)
+    const updated = { ...original }
+    for (const [key, field] of [['name','levelName'],['description','description'],['collection','collection']])
+      if (typeof changes[key] === 'string') updated[field] = changes[key].trim().slice(0, key === 'description' ? 1000 : 100)
+    if (!updated.levelName) throw Error('Missing level name')
+    storeLocal('created_levels', levels().map((l) => l.createdId === original.createdId ? updated : l))
+    return summary(updated)
+  },
+  async export(id, kind = 'wd') {
+    if (!['wd','gmd','gdlvl','raw'].includes(kind)) throw Error('Unsupported export format')
+    const data = await unpackProject(lookup(id))
+    if (kind === 'raw') return raw(data)
+    return write(data, kind, [...installed(), ...data.embedded])
+  },
+})

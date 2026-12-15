@@ -1,6 +1,6 @@
-import { codec } from './format.mjs'
-import { sheet, el, input, button, readLocal, storeLocal, row } from './controls.mjs'
-import { status, profile, publicData } from './levels.mjs'
+import { codec } from './format.mjs?v=3'
+import { sheet, el, input, button, readLocal, storeLocal, row } from './controls.mjs?v=3'
+import { status, profile, publicData } from './levels.mjs?v=3'
 
 const derived = {
   1: 'id',
@@ -109,6 +109,8 @@ export async function buildLevel(scene, packed, finish) {
         last = performance.now()
       }
     }
+    await window.WD.levelArt(scene, data.header, objects)
+    if (scene._level !== level || !label.scene) return
     for (const n of level._loadSteps(null, { settings: data.header, objects })) {
       if (performance.now() - last > 9) {
         label.setText('Building ' + Math.floor((n * 100) / objects.length) + '%')
@@ -170,6 +172,7 @@ export function monitor(scene) {
   timer = setInterval(update, 1000)
   update()
 }
+export const readUnload = () => readLocal('wd.unload', true)
 export function graphics(scene) {
   const p = sheet(scene, 'Graphics')
   const stats = el(p.inner, 'p')
@@ -183,13 +186,29 @@ export function graphics(scene) {
     monitor(scene)
     toggle.textContent = show ? 'Hide monitor' : 'Show monitor'
   })
+  const automatic = button(p.inner, readUnload() ? 'Super Unload on' : 'Super Unload off', () => {
+    storeLocal('wd.unload', !readUnload())
+    automatic.textContent = readUnload() ? 'Super Unload on' : 'Super Unload off'
+  })
+  if (scene._menuActive && !window.isEditor) button(p.inner, 'Free memory', () => {
+    p.status.textContent = 'Released ' + window.WD.unload(scene, true) + ' cached assets.'
+  })
+  el(p.inner, 'small', 'Super Unload releases unused backgrounds, ground textures and tracks when you leave a level. Saved projects and songs stay on this device.')
   const fx = button(p.inner, window.enableParticles ? 'Particles on' : 'Particles off', () => {
     window.enableParticles = !window.enableParticles
     scene._saveSettings()
     fx.textContent = window.enableParticles ? 'Particles on' : 'Particles off'
   })
 }
-export const displayName = () => readLocal('wd.displayName', 'Player')
+export const displayName = () => readLocal('wd.displayName', localStorage.getItem('playerName') || 'Player')
+export function saveName(scene, name) {
+  storeLocal('wd.displayName', name)
+  localStorage.setItem('playerName', name)
+  if (scene._homeName?.active) {
+    scene._homeName.setText(name)
+    scene._fitBitmapText(scene._homeName, 155)
+  }
+}
 
 export function account(scene, value = '', lookupNow = false) {
   const p = sheet(scene, 'Account')
@@ -202,11 +221,7 @@ export function account(scene, value = '', lookupNow = false) {
     const glyphs = scene.cache.bitmapFont.get('goldFont').data.chars
     if (!name || [...name].some((c) => !glyphs[c.codePointAt(0)]))
       throw Error('Enter a name using letters or numbers supported by the menu font.')
-    storeLocal('wd.displayName', name)
-    if (scene._homeName?.active) {
-      scene._homeName.setScale(1).setText(name)
-      scene._fitBitmapText(scene._homeName, 155)
-    }
+    saveName(scene, name)
     p.status.textContent = 'Menu name saved on this device.'
   })
   el(

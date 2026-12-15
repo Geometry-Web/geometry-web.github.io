@@ -1,39 +1,9 @@
-import { mod, checks, target } from './extensions.mjs'
-import { codec } from './format.mjs'
-import { enabled, install } from './items.mjs'
-import { sheet, row, el, input, button, choose, download, readLocal, storeLocal } from './controls.mjs'
-let detected = null,
-  warning = ''
-const manual = () => readLocal('wd.mods')
-const entries = () => [...new Map([...manual(), ...(detected || [])].map((m) => [m.id, m])).values()]
-export function adapter(id) {
-  const m = entries().find((x) => x.id === id)
-  if (!m) return null
-  return structuredClone({
-    manifest: m,
-    warnings: checks(m, entries()),
-    source: detected?.includes(m) ? 'companion' : 'import',
-  })
-}
-async function detect() {
-  detected = null
-  try {
-    const response = await fetch('http://127.0.0.1:21909/v1/mods', {
-      headers: { 'X-Web-Dashers': '1' },
-      credentials: 'omit',
-      redirect: 'error',
-      signal: AbortSignal.timeout(4500),
-    })
-    const data = await response.json()
-    if (!response.ok || data.protocol !== 1 || !Array.isArray(data.mods))
-      throw Error('Invalid companion response')
-    detected = data.mods.map(mod)
-    warning = (data.warnings || []).join(' ')
-    window.dispatchEvent(new CustomEvent('webdashers:mods', { detail: detected.map((x) => x.id) }))
-  } catch {
-    warning = 'Companion unavailable. Run npm run companion on this computer, or import a package.'
-  }
-}
+import { checks, target } from './extensions.mjs?v=3'
+import { plugins, enabled, install, setPack } from './items.mjs?v=3'
+import { sheet, row, el, input, button, choose, download, readLocal, storeLocal, run } from './controls.mjs?v=3'
+import { manager, state, entries, logos, watches, stopWatch, loadFile, pickWatch, watchMod, detect, disconnect, forget } from './mod-loader.mjs'
+export { adapter } from './mod-loader.mjs'
+
 function settings(box, m) {
   const fields = []
   for (const [key, s] of Object.entries(m.settings || {})) {
@@ -71,120 +41,237 @@ function settings(box, m) {
     )
   })
 }
+const api = 'https://api.geode-sdk.org/v1/mods'
+const creator = (m) => Array.isArray(m.developers) ? m.developers.map((x) => x?.display_name || x).join(', ') : m.developer || m.author || 'Unknown developer'
+const tabs = ['Installed', 'Featured', 'Download', 'Recent']
+function sprite(parent, name) {
+  const node = el(parent, 'span', '', 'ge-sprite ge-' + name)
+  node.setAttribute('aria-hidden', 'true')
+  parent.prepend(node)
+}
+function remoteInfo(record) {
+  const version = record.versions[0]
+  if (!version || !/^[\w.-]+$/.test(record.id)) throw Error('Invalid catalog response.')
+  return { ...version, id: record.id, developers: record.developers, remote: true, downloads: record.download_count }
+}
 export function geode(scene) {
   const p = sheet(scene, 'Geode mods')
-  if (!readLocal('wd.geodeIntroSeen', false)) {
-    el(p.inner, 'p', 'Connect to the local companion to read installed mods, or use Import to select a mod file.')
-    storeLocal('wd.geodeIntroSeen', true)
-    scene._geodeBadge?.setVisible(false)
-  }
-  const bar = row(p.inner)
-  const connect = button(bar, 'Connect', async () => {
-    storeLocal('wd.connect', true)
-    await refresh()
-  })
-  button(bar, 'Import', () =>
-    choose(
-      '.geode,.json',
-      async (file) => {
-        const data = /\.geode$/i.test(file.name)
-          ? (await codec('geode', new Uint8Array(await file.arrayBuffer()))).manifest
-          : JSON.parse(await file.text())
-        const map = new Map(manual().map((m) => [m.id, m]))
-        for (const m of Array.isArray(data) ? data : [data]) map.set(mod(m).id, m)
-        storeLocal('wd.mods', [...map.values()])
-        if (p.root.open) render()
-      },
-      true,
-    ),
-  )
-  button(bar, 'Export list', () => download(JSON.stringify(entries(), null, 2), 'mods.json'))
-  const stop = button(
-    bar,
-    'Disconnect',
-    () => {
-      detected = null
-      warning = ''
-      storeLocal('wd.connect', false)
+  p.root.classList.add('ge-manager')
+  const header = p.root.querySelector('header')
+  const back = header.querySelector('button')
+  back.textContent = ''
+  sprite(back, 'back')
+  const waves = el(p.root, 'div', null, 'ge-waves')
+  for (let i = 0; i < 4; i++) el(waves, 'i')
+  const bar = el(p.inner, 'nav')
+  const controls = el(p.inner, 'div', null, 'ge-controls')
+  const q = input(controls, 'Filter packages')
+  q.placeholder = 'Search mods…'
+  q.type = 'search'
+  const list = el(p.inner, 'div', null, 'ge-list')
+  const foot = el(p.inner, 'div', null, 'ge-bottom')
+  const buttons = el(p.footer, 'div', null, 'ge-actions')
+  const first = !readLocal('wd.geodeIntroSeen', false)
+  storeLocal('wd.geodeIntroSeen', true)
+  scene._geodeBadge?.setVisible(false)
+  let tab = 0, page = 1, serial = 0, pending, debounce, layout = readLocal('wd.layout', 'list')
+  const tabsUI = tabs.map((name, i) => {
+    const t = button(bar, name, () => {
+      tab = i
+      q.value = ''
+      page = 1
       render()
-    },
-    'cancel',
-  )
-  const status = el(p.inner, 'p')
-  const search = input(p.inner, 'Filter packages')
-  const list = el(p.inner, 'div')
-  search.oninput = render
-  function render() {
-    list.replaceChildren()
-    stop.hidden = !readLocal('wd.connect', false)
-    connect.textContent = detected ? 'Refresh' : 'Connect'
-    status.textContent =
-      (detected
-        ? detected.length + ' packages detected via local companion. '
-        : 'Run npm run companion on your computer. Connect to read Geode manifests when this menu opens and route public GD queries through the companion. ') +
-      warning
-    const mods = entries()
-    for (const m of mods) {
-      if (!(m.name + ' ' + m.id).toLowerCase().includes(search.value.toLowerCase())) continue
-      const issues = checks(m, mods)
-      const box = el(list, 'details')
-      el(
-        box,
-        'summary',
-        m.name +
-          ' ' +
-          m.version +
-          (issues.length ? ' • Check' : '') +
-          (detected?.includes(m) ? '' : ' • Imported'),
-      )
-      el(
-        box,
-        'p',
-        m.id + '\n' + (m.developers || m.developer || 'Developer unknown') + '\n' + (m.description || ''),
-      )
-      el(
-        box,
-        'p',
-        'Windows target ' +
-          (m.gd?.win || (typeof m.gd === 'string' ? m.gd : 'unspecified')) +
-          ' • WEB DASHERS ' +
-          target +
-          '\n' +
-          (issues.join('\n') || 'Declared checks passed. Runtime support varies.'),
-      )
-      el(box, 'small', 'Dependencies • ' + JSON.stringify(m.dependencies || {}))
-      for (const ext of enabled().filter((x) => x.geode?.id === m.id))
-        el(box, 'p', ext.name + ' • ' + ext.geode.note)
-      if (m.webdashers?.apiVersion === 1)
-        button(box, 'Review editor pack', () => install(scene, m.webdashers))
-      if (!detected?.includes(m))
-        button(box, 'Forget', () => {
-          storeLocal(
-            'wd.mods',
-            manual().filter((x) => x.id !== m.id),
-          )
-          render()
-        })
-      if (m.settings) {
-        const d = el(box, 'details')
-        el(d, 'summary', 'Settings')
-        d.ontoggle = () => {
-          if (d.open) {
-            d.ontoggle = null
-            settings(d, m)
-            if (d.childElementCount === 1) el(d, 'p', 'No compatible settings exposed.')
+    })
+    sprite(t, ['install', 'featured', 'world', 'recent'][i])
+    return t
+  })
+  const layouts = ['list', 'compact', 'grid'].map((name) => {
+    const b = button(controls, '', () => {
+      layout = name
+      storeLocal('wd.layout', name)
+      list.dataset.layout = layout
+      layouts.forEach((node) => node.setAttribute('aria-pressed', node === b))
+    }, 'ge-view')
+    b.setAttribute('aria-label', name + ' view')
+    b.setAttribute('aria-pressed', layout === name)
+    sprite(b, name)
+    return b
+  })
+  list.dataset.layout = layout
+  const refresh = button(controls, '', () => tab ? render() : detect(true), 'ge-view')
+  refresh.setAttribute('aria-label', 'Refresh')
+  sprite(refresh, 'reload')
+  const connect = button(buttons, 'Connect', async () => {
+    if (readLocal('wd.connect', false)) return disconnect()
+    storeLocal('wd.connect', true)
+    await detect(true)
+  })
+  function afterLoad() {
+    tab = 0
+    page = 1
+    q.value = ''
+    render()
+  }
+  button(buttons, 'Custom load', () => choose('.geode,.json', async (file) => {
+    if (!p.root.open) return
+    await loadFile(file)
+    afterLoad()
+  }, true))
+  if (window.showOpenFilePicker)
+    button(buttons, 'Hotload', async () => { await pickWatch(); afterLoad() })
+  button(buttons, 'Export list', () => download(JSON.stringify(entries(), null, 2), 'mods.json'))
+  p.root.ondragover = (e) => { e.preventDefault(); e.stopPropagation() }
+  p.root.ondrop = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    run(scene, async () => {
+      for (const file of event.dataTransfer.files) await loadFile(file)
+      afterLoad()
+    })
+  }
+
+  function draw(m, all) {
+    const pack = m.localPack
+    const native = !pack && !m.remote
+    const issues = native ? checks(m, all) : []
+    const box = el(list, 'details', null, 'ge-entry')
+    const head = el(box, 'summary')
+    const src = m.remote ? api + '/' + m.id + '/logo' : logos.get(m.id)
+    const thumb = el(head, 'div', null, 'ge-logo')
+    if (src) {
+      const logo = el(thumb, 'img')
+      logo.alt = ''
+      logo.loading = 'lazy'
+      logo.onerror = () => logo.remove()
+      logo.onload = () => thumb.classList.add('loaded')
+      logo.src = src
+    }
+    const text = el(head, 'div', null, 'ge-label')
+    el(text, 'b', m.name)
+    el(text, 'span', 'v' + String(m.version).replace(/^v/, '') + '  •  ' + creator(m))
+    if (m.description) el(text, 'small', m.description)
+    const status = pack ? watches.has(m.id) ? 'Watching' : m.enabled ? 'Enabled' : 'Disabled' :
+      m.remote ? Number(m.downloads).toLocaleString() + ' ↓' : issues.length ? 'Check' : 'Native'
+    el(head, 'span', status, 'ge-state ' + (pack && m.enabled ? 'active' : issues.length ? 'warn' : ''))
+    el(head, 'span', 'View', 'ge-open')
+    box.ontoggle = () => {
+      if (!box.open || box.childElementCount > 1) return
+      const info = el(box, 'div', null, 'ge-info')
+      el(info, 'h3', m.id)
+      el(info, 'p', m.description || m.name)
+      const actions = row(info)
+      if (pack) {
+        el(info, 'small', 'Web pack • ' + m.permissions.join(', '))
+        for (const op of [m.enabled ? 'Disable' : 'Enable', 'Uninstall'])
+          button(actions, op, () => {
+            setPack(scene, m.id, op === 'Uninstall' ? 'remove' : op.toLowerCase())
+            state.notice = ''
+            render()
+          })
+        if (watches.has(m.id)) button(actions, 'Stop watching', () => stopWatch(m.id))
+      } else {
+        const win = m.gd?.win || (typeof m.gd === 'string' ? m.gd : 'unspecified')
+        el(info, 'p', 'Windows GD ' + win + ' • Geode ' + (m.geode || 'unspecified') + '\nNative code runs in desktop Geode. Browser target ' + target + '.')
+        if (issues.length) el(info, 'p', issues.join('\n'), 'warn')
+        if (m.remote) {
+          button(actions, 'Download .geode', () => {
+            const url = api + '/' + m.id + '/versions/' + encodeURIComponent(m.version) + '/download'
+            window.open(url, '_blank', 'noopener,noreferrer')
+          })
+          button(actions, 'Mod page', () => window.open('https://geode-sdk.org/mods/' + m.id, '_blank', 'noopener'))
+        } else {
+          const local = state.detected?.includes(m)
+          el(info, 'small', (local ? 'Companion' : 'Imported') + ' • Dependencies ' + JSON.stringify(m.dependencies || {}))
+          for (const ext of enabled().filter((x) => x.geode?.id === m.id))
+            el(info, 'p', ext.name + ' • ' + ext.geode.note)
+          if (m.webdashers?.apiVersion === 1) {
+            button(actions, 'Load web pack', () => { if (install(scene, m.webdashers, 'replace')) render() })
+            if (local) button(actions, 'Hotload pack', () => watchMod(m))
           }
+          if (!local) button(actions, 'Forget', () => forget(m.id))
+          if (m.settings) settings(info, m)
         }
       }
     }
   }
-  async function refresh() {
-    status.textContent = 'Checking companion…'
-    connect.disabled = stop.disabled = true
-    await detect()
-    if (p.root.open) render()
-    connect.disabled = stop.disabled = false
+  function show(data, count, all) {
+    list.replaceChildren()
+    list.scrollTop = 0
+    if (!data.length) {
+      const empty = el(list, 'div', null, 'ge-empty')
+      sprite(empty, 'mark')
+      el(empty, 'h3', tab || q.value ? 'No matching mods' : 'Load your mods')
+      if (!tab && !q.value) {
+        el(empty, 'p', 'Connect to the local companion to read installed packages, or drop a .geode or JSON file here.')
+        el(empty, 'p', 'Custom load installs compatible web packs. Hotload watches your edits while you play.')
+        button(empty, 'Browse featured mods', () => tabsUI[1].click())
+      }
+    }
+    for (const m of data) draw(m, all)
+    foot.replaceChildren()
+    const max = Math.max(1, Math.ceil(count / 12))
+    const prev = button(foot, '‹', () => { page--; render() })
+    prev.setAttribute('aria-label', 'Previous page')
+    prev.disabled = page <= 1
+    el(foot, 'span', count + ' mods   •   ' + page + ' / ' + max)
+    const next = button(foot, '›', () => { page++; render() })
+    next.setAttribute('aria-label', 'Next page')
+    next.disabled = page >= max
+  }
+  async function render() {
+    if (!p.root.open) return
+    clearTimeout(debounce)
+    pending?.abort()
+    const current = ++serial
+    tabsUI.forEach((node, i) => node.setAttribute('aria-pressed', tab === i))
+    const online = readLocal('wd.connect', false)
+    connect.textContent = online ? 'Disconnect' : 'Connect'
+    connect.disabled = state.pending
+    refresh.hidden = !tab && !online
+    p.status.textContent = state.warning || state.notice || (state.pending ? 'Checking companion…' :
+      state.detected ? state.detected.length + ' packages detected via local companion.' :
+      first ? 'Supports .geode and JSON files.' : 'Desktop mods require Geode. Web packs can run here.')
+    if (watches.size) p.status.textContent += ' • Watching ' + watches.size
+    if (!tab) {
+      const all = entries()
+      const result = [...plugins().map((x) => ({ ...x, localPack: true })), ...all]
+        .filter((m) => [m.id, m.name, creator(m)].join(' ').toLowerCase().includes(q.value.trim().toLowerCase()))
+      page = Math.min(page, Math.max(1, Math.ceil(result.length / 12)))
+      return show(result.slice((page - 1) * 12, page * 12), result.length, all)
+    }
+    const params = new URLSearchParams({ page, per_page: 12, sort: tab === 3 ? 'recently_published' : 'downloads' })
+    if (tab === 1) params.set('featured', 'true')
+    if (q.value.trim()) params.set('query', q.value.trim())
+    const controller = pending = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 16000)
+    list.replaceChildren()
+    foot.replaceChildren()
+    el(list, 'div', 'Loading Geode catalog…', 'ge-empty')
+    try {
+      const response = await fetch(api + '?' + params, { signal: controller.signal, credentials: 'omit' })
+      if (!response.ok) throw Error('HTTP ' + response.status)
+      const { payload } = await response.json()
+      if (serial === current) show(payload.data.map(remoteInfo), payload.count, [])
+    } catch (error) {
+      if (serial !== current) return
+      list.replaceChildren()
+      const box = el(list, 'div', 'Geode catalog unavailable. ' + error.message, 'ge-empty')
+      button(box, 'Retry', render)
+    } finally { clearTimeout(timeout) }
+  }
+  q.oninput = () => {
+    page = 1
+    clearTimeout(debounce)
+    debounce = setTimeout(render, tab ? 350 : 60)
+  }
+  const update = () => { if (!tab) render() }
+  manager.addEventListener('update', update)
+  p.dispose = () => {
+    manager.removeEventListener('update', update)
+    serial++
+    pending?.abort()
+    clearTimeout(debounce)
   }
   render()
-  if (readLocal('wd.connect', false)) refresh()
+  if (readLocal('wd.connect', false)) detect(true)
 }

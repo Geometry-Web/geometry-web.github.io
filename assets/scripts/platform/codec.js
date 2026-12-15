@@ -93,16 +93,23 @@ onmessage = ({ data: { op, value } }) => {
   try {
     if (op === 'geode') {
       importScripts('../libs/fflate.min.js')
-      let count = 0
+      const seen = new Set()
       const files = fflate.unzipSync(value, {
         filter: (entry) => {
-          if (entry.name !== 'mod.json') return false
-          if (++count > 1 || entry.originalSize > 512000) throw Error('Ambiguous or oversized mod.json')
+          if (!['mod.json', 'webdashers.json', 'logo.png'].includes(entry.name)) return false
+          if (entry.name === 'logo.png' && (entry.originalSize > 128000 || ![0,8].includes(entry.compression))) return false
+          if (seen.has(entry.name) || entry.originalSize > 512000) throw Error('Ambiguous or oversized mod data')
+          seen.add(entry.name)
           return true
         },
       })
       if (!files['mod.json']) throw Error('No root mod.json in package')
-      return postMessage({ manifest: JSON.parse(decoder.decode(files['mod.json'])) })
+      const manifest = JSON.parse(decoder.decode(files['mod.json']))
+      if (files['webdashers.json']) {
+        if (manifest.webdashers) throw Error('Multiple web packs in archive')
+        manifest.webdashers = JSON.parse(decoder.decode(files['webdashers.json']))
+      }
+      return postMessage({ manifest, logo: files['logo.png'] })
     }
     if (op === 'lines') return postMessage(encode(pako.gzip(value.join(';'))))
     if (op === 'pack') return postMessage(encode(pako.gzip(value)))
