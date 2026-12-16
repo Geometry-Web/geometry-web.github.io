@@ -2971,7 +2971,10 @@ class GameScene extends UIScene {
     this._state.ignorePortals = false;
     this._state2.ignorePortals = false;
     if (!this._endCameraOverride) {
-      const cameraOffsetX = this._playerWorldX - centerX;
+      // Tower rooms have a left wall at x=0. Account for the extra
+      // visible area at lower zoom before following the player.
+      const leftLimit = this._tower ? screenWidth * (1 / this.cameras.main.zoom - 1) / 2 - 58 : -Infinity;
+      const cameraOffsetX = Math.max(leftLimit, this._playerWorldX - centerX);
       if (!this._tower && this._level.endXPos > 0) {
         const maxCameraX = this._level.endXPos - screenWidth;
         if (cameraOffsetX >= maxCameraX - 200) {

@@ -1,7 +1,7 @@
 import { sheet, el, button, readLocal } from './controls.mjs?v=3'
 
 const floors = [
-  ['The Tower', 90, 270],
+  ['The Tower', 180, 270],
   ['The Sewers', 190, 210],
   ['The Cellar', 440, 270],
   ['The Secret Hollow', 1080, 390],
