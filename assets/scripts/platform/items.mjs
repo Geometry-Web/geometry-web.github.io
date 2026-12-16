@@ -1,4 +1,5 @@
-import { item, plugin } from './extensions.mjs?v=3'
+import { logicFields } from './logic.mjs'
+import { item, plugin } from './extensions.mjs?v=4'
 import { sheet, row, el, input, button, choose, download, readLocal, storeLocal } from './controls.mjs?v=3'
 export const plugins = () => readLocal('wd.plugins')
 export const enabled = () => plugins().filter((p) => p.enabled)
@@ -292,12 +293,12 @@ export function properties(scene) {
   const type = def?.triggerId || first.id
   const edits = []
   if (selection.every((x) => x.id === first.id)) {
-    const keys = { ...triggerFields[type] }
+    const keys = { 135: "Hide in play", ...triggerFields[type] }
     if (getObjectFromId(first.id)?.type === 'trigger')
-      Object.assign(keys, { 10: 'Duration', 11: 'Touch triggered', 51: 'Target group', 62: 'Spawn triggered', 87: 'Multi trigger' })
+      Object.assign(keys, { 10: 'Duration', 11: 'Touch triggered', 51: 'Target group', 62: 'Spawn triggered', 87: 'Multi trigger', ...logicFields[type] })
     const fields = row(p.inner)
     for (const [k, label] of Object.entries(keys)) {
-      const node = input(fields, label, raw[k], 'number')
+      const node = input(fields, label, raw[k], ['152','435'].includes(k)?'text':'number')
       edits.push([k, node])
     }
   }
@@ -334,10 +335,15 @@ export function properties(scene) {
     }
     for (const [k, node] of edits) {
       if (node.value === '' || node.value === String(raw[k])) continue
+      if (['152','435'].includes(k)) {
+        if(!/^\d+\.\d+(?:\.\d+\.\d+)*$/.test(node.value)) throw Error('Enter pairs separated by dots.')
+        values[k]=node.value
+        continue
+      }
       if (
         !Number.isFinite(+node.value) ||
         (+node.value < 0 && !['28','29','68','72','73','176'].includes(k)) ||
-        (['11','62','87'].includes(k) && !['0', '1'].includes(node.value))
+        (['11','62','87','135','110'].includes(k) && !['0', '1'].includes(node.value))
       )
         throw Error('Invalid trigger value.')
       values[k] = node.value
@@ -356,7 +362,7 @@ export const customIds = () => catalog().map((x) => itemId(x.id)).filter(Boolean
 const triggerFields = {
   901: {28:'Move X',29:'Move Y',30:'Easing'}, 1007:{35:'Opacity'},1049:{56:'Activate group'},
   1268:{63:'Delay'}, 1346:{68:'Degrees',71:'Center group'}, 1347:{71:'Follow group',72:'X modifier',73:'Y modifier'},
-  1913:{371:'Zoom'},1914:{71:'Camera group',101:'Axis'},1916:{28:'Offset X',29:'Offset Y',101:'Axis'},
+  1913:{371:'Zoom'},1914:{110:'Exit static',71:'Camera group',101:'Axis'},1916:{28:'Offset X',29:'Offset Y',101:'Axis'},
   1935:{120:'Time multiplier'},2015:{68:'Rotation in degrees'},2919:{176:'Grayscale'},2920:{176:'Sepia'},
   2921:{176:'Invert'},2922:{176:'Hue in degrees'},3029:{533:'Background'},3030:{534:'Ground'},
 }

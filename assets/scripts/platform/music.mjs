@@ -26,7 +26,7 @@ export async function saveSong(id, signal) {
     signal: signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : signal || timeout,
   }, track.url)
   if (!response.ok || !response.body || !/^(audio\/|application\/octet-stream)/i.test(response.headers.get('content-type') || ''))
-    throw Error('Audio unavailable. Check the companion and try again.')
+    throw Error('Audio unavailable. Try again later.')
   const reader = response.body.getReader()
   const parts = []
   let total = 0
@@ -114,7 +114,7 @@ export function music(scene, editor = false) {
       const track = await songInfo(id.value.trim())
       if (number === current) await view(track)
     } catch (e) {
-      if (number === current) p.status.textContent = e.message + ' Check the ID and companion connection.'
+      if (number === current) p.status.textContent = e.message + ' Check the song ID and network.'
     }
   })
   id.onkeydown = (e) => { if (e.key === 'Enter') find.click() }
@@ -128,6 +128,5 @@ export function music(scene, editor = false) {
     for (const t of tracks) button(saved, t.name, () => view(t))
   }
   library()
-  el(p.inner, 'small', 'Look up game-approved Newgrounds songs by ID. Connect the local companion if the song service is unavailable.')
-  button(p.footer, 'Companion', () => window.WD.geode(scene))
+  el(p.inner, 'small', 'Look up game-approved Newgrounds songs by ID.')
 }

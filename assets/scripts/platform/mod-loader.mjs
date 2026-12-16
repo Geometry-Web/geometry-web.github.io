@@ -1,197 +1,158 @@
-import { mod, checks } from './extensions.mjs?v=3'
-import { codec } from './format.mjs?v=3'
-import { install } from './items.mjs?v=3'
+import { webAdapter } from './web-adapters.mjs'
+import { checks } from './extensions.mjs?v=4'
+import { install, plugins } from './items.mjs?v=4'
 import { readLocal, storeLocal } from './controls.mjs?v=3'
+import { readMod, groupFiles, snapshot, sources } from './local-mods.mjs'
 
 export const manager = new EventTarget()
 export const watches = new Map()
 export const logos = new Map()
-export const manual = () => readLocal('wd.mods')
-export const state = { detected: null, warning: '', notice: '', pending: false }
-export const entries = () => [...new Map([...manual(), ...(state.detected || [])].map((m) => [m.id, m])).values()]
+export const entries = () => readLocal('wd.mods')
+export const state = { notice:'', pending:false }
+const handles = new Map()
+
 export function adapter(id) {
-  const m = entries().find((x) => x.id === id)
-  if (!m) return null
-  return structuredClone({ manifest: m, warnings: checks(m, entries()), source: state.detected?.includes(m) ? 'companion' : 'import' })
+  const mods = entries()
+  const m = mods.find((x)=>x.id === id)
+  if(m) return {manifest:m, warnings:checks(m,mods), source:m.dll ? 'dll' : 'import'}
+  const pack=plugins().find(entry=>entry.geode?.id===id)
+  return pack?{manifest:pack, warnings:[], source:'web'}:null
 }
 function notify(message) {
   if (message !== undefined) state.notice = message
   manager.dispatchEvent(new Event('update'))
 }
 function announce() {
-  window.dispatchEvent(new CustomEvent('webdashers:mods', { detail: entries().map((x) => x.id) }))
-  notify()
+  window.dispatchEvent(new CustomEvent('webdashers:mods', {detail:entries().map(m=>m.id)}))
 }
 function logo(id, bytes) {
   const prev = logos.get(id)
-  if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev)
+  if (prev) URL.revokeObjectURL(prev)
   logos.delete(id)
-  if (bytes?.length && bytes.length <= 128000)
-    logos.set(id, URL.createObjectURL(new Blob([bytes], { type: 'image/png' })))
+  if (bytes?.length && bytes.length <= 128000) logos.set(id,URL.createObjectURL(new Blob([bytes], {type:'image/png'})))
 }
-function remember(m, bytes) {
-  const map = new Map(manual().map((x) => [x.id, x]))
-  map.set(m.id, m)
-  storeLocal('wd.mods', [...map.values()])
-  logo(m.id, bytes)
+function remember(results) {
+  const map = new Map(entries().map(m=>[m.id,m]))
+  for (const {manifest} of results) {
+    // Keep only public manifest fields. Never trust UI flags on imported data.
+    const clean = {}
+    for (const key of ['id','name','version','gd','geode','developer','developers','description','settings','dependencies','webdashers','dll'])
+      if (manifest[key] != null) clean[key] = manifest[key]
+    map.set(clean.id, clean)
+  }
+  storeLocal('wd.mods',[...map.values()])
+  for (const {manifest,logo:bytes,source} of results) {
+    logo(manifest.id,bytes)
+    if (source?.peers.get(source.name)?.getFile) handles.set(manifest.id,source)
+    else handles.delete(manifest.id)
+  }
   announce()
 }
 export function forget(id) {
-  storeLocal('wd.mods', manual().filter((x) => x.id !== id))
+  storeLocal('wd.mods',entries().filter(m=>m.id!==id))
+  handles.delete(id)
+  for (const [key,w] of watches) if (w.sourceId===id) watches.delete(key)
   logo(id)
   announce()
+  notify('Removed from this browser.')
 }
-
-let revision = '', connection
-export function disconnect() {
-  connection?.abort()
-  connection = undefined
-  state.pending = false
-  for (const [id, watch] of watches) if (watch.modId) watches.delete(id)
-  for (const m of state.detected || []) logo(m.id)
-  state.detected = null
-  state.warning = revision = ''
-  storeLocal('wd.connect', false)
-  announce()
+function approve(pack, source, stamp, sourceId) {
+  const approval=install(window._gameScene,pack,'replace')
+  if (!approval) { notify('Installation cancelled.'); return }
+  if (source) watches.set(approval.id,{source,stamp,sourceId,approval})
+  notify((source?'Watching ':'Loaded ')+approval.name+' '+approval.version)
 }
-export async function detect(force = false) {
-  if (connection) return
-  const request = connection = new AbortController()
-  const timeout = setTimeout(() => request.abort(), 8000)
-  state.pending = true
-  if (force) notify('')
+async function readInstallable(file, files) {
+  const parsed=await readMod(file,files)
+  if (!parsed.pack && parsed.manifest && /\.(dll|geode)$/i.test(file.name)) {
+    parsed.pack=webAdapter(parsed.manifest)
+  }
+  return parsed
+}
+export async function importGroups(groups, {folder=false,watch=false}={}) {
+  if (state.pending) throw Error('Another import is in progress.')
+  const selected = groups.flatMap(g=>sources(g,folder))
+  if (!selected.length || selected.length>512) throw Error('Select between 1 and 512 mod files.')
+  const results=[], packs=[], errors=[]
+  state.pending=true
+  notify('Reading local files…')
   try {
-    const response = await fetch('http://127.0.0.1:21909/v1/mods' + (!force && revision ? '?revision=' + revision : ''), {
-      headers: { 'X-Web-Dashers': '1' }, credentials: 'omit', redirect: 'error', signal: request.signal,
-    })
-    if (response.status === 204) return
-    const data = await response.json()
-    if (connection !== request) return
-    if (!response.ok || data.protocol !== 1 || !Array.isArray(data.mods)) throw Error('Invalid companion response')
-    revision = response.headers.get('ETag')?.replaceAll('"', '') || ''
-    const mods = data.mods.map(mod)
-    for (const m of state.detected || []) logo(m.id)
-    for (const m of mods) {
-      if (typeof m.logoPNG === 'string' && /^[A-Za-z0-9+/]+=*$/.test(m.logoPNG) && m.logoPNG.length < 175000)
-        logos.set(m.id, 'data:image/png;base64,' + m.logoPNG)
-      delete m.logoPNG
+    for (const source of selected) {
+      try {
+        const {file,files,stamp}=await snapshot(source)
+        const parsed=await readInstallable(file,files)
+        if (watch && !parsed.pack) throw Error('Hotload needs a web pack. Use Custom load for desktop DLLs.')
+        if (parsed.list) for(const manifest of parsed.list) results.push({manifest})
+        if (parsed.manifest && !parsed.pack) results.push({...parsed,source})
+        if (parsed.pack && !folder) packs.push({pack:parsed.pack,source,stamp,sourceId:parsed.manifest?.id})
+      } catch(e) { errors.push(source.name+' — '+e.message) }
     }
-    state.detected = mods
-    state.warning = (data.warnings || []).join(' ')
-    announce()
-  } catch {
-    if (connection !== request) return
-    revision = ''
-    state.warning = 'Companion unavailable. Start npm run companion or choose Custom load.'
-    notify()
-  } finally {
-    clearTimeout(timeout)
-    if (connection === request) {
-      state.pending = false
-      connection = undefined
-      if (force) notify()
+    if (results.length) remember(results)
+    for (const entry of packs) {
+      try { approve(entry.pack,watch?entry.source:null,entry.stamp,entry.sourceId) }
+      catch(e) { errors.push(e.message) }
     }
-  }
+    if (errors.length) state.notice = results.length+' imported. '+errors[0]+(errors.length>1?' (+'+(errors.length-1)+' more)':'')
+    else if (!packs.length) state.notice = results.length+' mod'+(results.length===1?'':'s')+' imported. Desktop only. Add a matching web definition to run here.'
+  } finally { state.pending=false; notify() }
 }
-
-async function parse(file) {
-  if (!file.size || file.size > 32 * 1024 * 1024) throw Error('Select a non-empty file up to 32 MiB.')
-  if (/\.geode$/i.test(file.name)) {
-    const { manifest, logo } = await codec('geode', new Uint8Array(await file.arrayBuffer()))
-    return { manifest: mod(manifest), pack: manifest.webdashers, logo }
-  }
-  if (!/\.json$/i.test(file.name) || file.size > 512000) throw Error('Expected .geode or a JSON manifest up to 512 KB.')
-  const json = JSON.parse(await file.text())
-  if (Array.isArray(json)) return { list: json.map(mod) }
-  if (json.apiVersion) return { pack: json }
-  return { manifest: mod(json), pack: json.webdashers }
+export function loadFile(file,handle) {
+  return importGroups(groupFiles([handle || file]),{watch:!!handle})
 }
-const stamp = (file) => file.lastModified + '-' + file.size
-export async function loadFile(file, handle) {
-  const { manifest, pack, logo: image, list } = await parse(file)
-  if (list) {
-    if (handle) throw Error('Choose one mod to hotload.')
-    const map = new Map([...manual(), ...list].map((m) => [m.id, m]))
-    storeLocal('wd.mods', [...map.values()])
-    announce()
-    notify('Imported ' + list.length + ' manifests.')
-    return
-  }
-  if (handle && !pack) throw Error('Native package. Use Custom load to inspect its manifest.')
-  if (manifest) remember(manifest, image)
-  if (!pack) return notify('Imported ' + manifest.name + '. Native code runs in desktop Geode.')
-  const approval = install(window._gameScene, pack, 'replace')
-  if (!approval) return
-  if (handle) watches.set(pack.id, { handle, stamp: stamp(file), source: manifest?.id, approval })
-  notify((handle ? 'Watching ' : 'Loaded ') + pack.name + ' ' + pack.version)
+export function loadFiles(files,folder=false) {
+  return importGroups(groupFiles(files,folder),{folder})
 }
 export async function pickWatch() {
   try {
-    const [handle] = await window.showOpenFilePicker({
-      multiple: false, types: [{ description: 'Geode or web pack', accept: { 'application/octet-stream': ['.geode', '.json'] } }],
-    })
-    await loadFile(await handle.getFile(), handle)
-  } catch (e) { if (e.name !== 'AbortError') throw e }
+    const picked=await window.showOpenFilePicker({multiple:true,types:[{description:'Web pack and optional DLL',accept:{'application/octet-stream':['.geode','.dll','.json']}}]})
+    await importGroups(groupFiles(picked),{watch:true})
+  } catch(e) { if(e.name!=='AbortError') throw e }
 }
-export function watchMod(m) {
-  const approval = install(window._gameScene, m.webdashers, 'replace')
-  if (!approval) return
-  watches.set(approval.id, { modId: m.id, stamp: JSON.stringify(m.webdashers), approval })
-  notify('Watching ' + m.name + ' through the companion.')
+export const canWatch = id => handles.has(id)
+export async function watchMod(m) {
+  const source=handles.get(m.id)
+  const {file,files,stamp}=await snapshot(source)
+  const {manifest,pack}=await readInstallable(file,files)
+  if (!pack || manifest.id!==m.id) throw Error('Choose a compatible web pack again.')
+  approve(pack,source,stamp,m.id)
 }
 export function stopWatch(id) {
   watches.delete(id)
   notify('Hotloading stopped.')
 }
-let polling = false
+let polling=false
 export async function poll() {
-  if (polling || document.hidden || !watches.size) return
-  polling = true
+  if (polling || document.hidden || !watches.size || state.pending) return
+  polling=true
   try {
-    if ([...watches.values()].some((watch) => watch.modId)) await detect()
-    for (const [id, watch] of [...watches]) {
+    for (const [id,watch] of [...watches]) {
       try {
-        let next, key
-        if (watch.modId) {
-          const match = state.detected?.find((m) => m.id === watch.modId)
-          if (!match?.webdashers) throw Error('Waiting for the companion package.')
-          key = JSON.stringify(match.webdashers)
-          next = { pack: match.webdashers }
-        } else {
-          const file = await watch.handle.getFile()
-          key = stamp(file)
-          if (key === watch.stamp && !watch.error) continue
-          next = await parse(file)
-          if (!next.pack || next.manifest?.id !== watch.source) throw Error('The watched package identity changed.')
-        }
-        if (key === watch.stamp && !watch.error) continue
-        if (watches.get(id) !== watch) continue
-        install(window._gameScene, next.pack, 'hot', watch.approval)
-        watches.set(id, watch)
-        watch.stamp = key
-        watch.error = ''
-        if (next.manifest) remember(next.manifest, next.logo)
-        notify('Hotloaded ' + next.pack.name + ' ' + next.pack.version)
-      } catch (e) {
-        if (watch.error !== e.message) {
-          watch.error = e.message
-          notify('Keeping the last working version. ' + e.message)
+        const {file,files,stamp}=await snapshot(watch.source)
+        if (stamp===watch.stamp && !watch.error) continue
+        const next=await readInstallable(file,files)
+        if (!next.pack || next.manifest?.id!==watch.sourceId) throw Error('The watched package identity changed.')
+        if (watches.get(id)!==watch) continue
+        install(window._gameScene,next.pack,'hot',watch.approval)
+        watches.set(id,watch)
+        watch.stamp=stamp
+        watch.error=''
+        notify('Hotloaded '+next.pack.name+' '+next.pack.version)
+      } catch(e) {
+        if (watch.error!==e.message) {
+          watch.error=e.message
+          notify('Keeping the last working version. '+e.message)
         }
       }
     }
-  } finally { polling = false }
+  } finally { polling=false }
 }
-
 let timer
 function schedule() {
   clearInterval(timer)
-  if (watches.size && !document.hidden) timer = setInterval(poll, 1500)
+  if (watches.size && !document.hidden) timer=setInterval(poll,1500)
 }
-document.addEventListener('visibilitychange', schedule)
-manager.addEventListener('update', schedule)
-window.addEventListener('webdashers:pack', ({ detail }) => {
-  watches.delete(detail.id)
-  schedule()
-})
-window.addEventListener('pagehide', () => clearInterval(timer))
-window.addEventListener('pageshow', schedule)
+document.addEventListener('visibilitychange',schedule)
+manager.addEventListener('update',schedule)
+window.addEventListener('webdashers:pack',({detail})=>{watches.delete(detail.id);schedule()})
+window.addEventListener('pagehide',()=>clearInterval(timer))
+window.addEventListener('pageshow',schedule)

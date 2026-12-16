@@ -676,9 +676,11 @@ class PlayerObject {
     };
   }
   _primaryColor() {
+    if(this._rainbow)return this._rainbow[Number(!!this._invertPlayerColors)];
     return this._invertPlayerColors ? window.secondaryColor : window.mainColor;
   }
   _secondaryColor() {
+    if(this._rainbow)return this._rainbow[Number(!this._invertPlayerColors)];
     return this._invertPlayerColors ? window.mainColor : window.secondaryColor;
   }
   _tintForLayerKind(kind) {

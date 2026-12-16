@@ -6561,13 +6561,12 @@ class UIScene extends Phaser.Scene {
       stopSpin();
       const heading = this.add.bitmapText(cellCX, cellCY - 80, "goldFont", "Level unavailable", 38).setOrigin(0.5);
       const reason = this.add.bitmapText(cellCX, cellCY - 25, "bigFont", "Could not reach the level service.", 28).setOrigin(0.5);
-      const help = this.add.bitmapText(cellCX, cellCY + 10, "bigFont", "Retry or connect your local companion.", 25).setOrigin(0.5);
+      const help = this.add.bitmapText(cellCX, cellCY + 10, "bigFont", "Check your connection and retry.", 25).setOrigin(0.5);
       panelGroup.add([heading, reason, help]);
-      WD.gameButton(this, panelGroup, cellCX - 122, cellCY + 88, "Retry", () => {
+      WD.gameButton(this, panelGroup, cellCX, cellCY + 88, "Retry", () => {
         this._closeSpecialLevelPopup(kind);
         this._buildSpecialLevelPopup(kind);
       }, 160, 60);
-      WD.gameButton(this, panelGroup, cellCX + 98, cellCY + 88, "Companion", () => WD.geode(this), 230, 60);
     };
 
     const _diffFrames = [

@@ -1,138 +1,143 @@
-.gj-sheet.ge-manager {
-  --panel: #1c1428;
-  --ge-size: clamp(12px, 2.55vmin, 20px);
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  justify-items: center;
-  gap: 1vmin;
-  color: white;
-  background: linear-gradient(#160d25, #512c72);
-  width: 100vw;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  padding: 1.5vmin 2vw;
-  overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  font-size: var(--ge-size);
-  text-shadow: 0 2px 1px #090513;
+.gj-sheet.ge-manager[open] {
+  --u:min(1dvh,.56vw); --ink:#1b1525;
+  width:100vw; height:100dvh; max-height:none; max-width:none;
+  display:block; padding:0; border:0; border-radius:0; box-shadow:none;
+  background:#f6d58e; overflow:hidden; font-size:var(--u); text-shadow:0 .12em #100a19;
 }
-.ge-waves, .ge-waves i { position: absolute; pointer-events: none; inset: 0; z-index: -1 }
-.ge-waves i { top: auto; height: 62%; background: #a268ed42; mask: url('../../geode/swelve-layer0.png') center / 100% 100% }
-.ge-waves i:nth-child(2) { height: 52%; mask-image: url('../../geode/swelve-layer1.png') }
-.ge-waves i:nth-child(3) { height: 35%; mask-image: url('../../geode/swelve-layer2.png') }
-.ge-waves i:nth-child(4) { height: 21%; mask-image: url('../../geode/swelve-layer3.png') }
-.ge-manager header, .ge-manager section, .ge-manager footer { width: min(95vw, 128vh, 1080px) }
-.ge-manager header { justify-content: center }
-.ge-manager header h2.bitmap canvas { height: 6vmin }
-.ge-manager header button.cancel { position: absolute; top: 2vmin; left: 2.5vmin; background: none; padding: 0; border: 0; box-shadow: none; width: auto }
-.ge-manager section {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  background: var(--panel);
-  padding: 0 1.1em .35em;
-  overflow: visible;
-  min-height: 0;
-  position: relative;
-  border: .65em solid #3e2d57;
-  border-radius: .4em;
-  box-shadow: 0 0 0 3px #080411, 0 0 0 5px white, 0 6px 0 5px #100b1a88;
-  margin: 3.15em 0 .5em;
+.ge-manager [hidden],.ge-manager button[hidden]{display:none!important}
+.ge-manager header h2{position:absolute;clip-path:inset(100%);pointer-events:none}
+.ge-manager .ge-waves,.ge-waves i{position:absolute;inset:0;pointer-events:none;z-index:-1}
+.ge-waves i{top:15%;background:#f3ae7b;mask:url('../../geode/swelve-layer0.png') 100% 0 / 100% 55% no-repeat,linear-gradient(black,black) bottom/100% 48% no-repeat}
+.ge-waves i:nth-child(2){top:32%;background:#ea8c7c;mask-image:url('../../geode/swelve-layer1.png'),linear-gradient(#000,#000)}
+.ge-waves i:nth-child(3){top:46%;background:#d56884;mask-image:url('../../geode/swelve-layer2.png'),linear-gradient(#000,#000)}
+.ge-waves i:nth-child(4){top:63%;background:#ad5490;mask-image:url('../../geode/swelve-layer1.png'),linear-gradient(#000,#000)}
+.ge-waves i:nth-child(5){top:84%;background:#704c9a;mask-size:100% 100%;mask-image:url('../../geode/swelve-layer0.png')}
+.ge-manager .ge-sprite{display:inline-block;flex:none;width:4.7em;height:4.7em;background:url('../../geode/APISheet.png') no-repeat;pointer-events:none}
+.ge-manager .ge-sprite:has(canvas){background:none}
+.ge-manager .ge-sprite canvas{display:block;width:100%;height:100%;object-fit:contain}
+.ge-manager button,.ge-manager header button.cancel{
+  display:inline-flex;align-items:center;justify-content:center;gap:.32em;font:900 1em/1.2 'Trebuchet MS',sans-serif;
+  background:#1d1924;color:white;border:.28em solid #09060d;outline:.15em solid white;outline-offset:0;
+  box-shadow:inset 0 .18em #ffffff24,inset 0 -.2em #0008;border-radius:.95em;padding:.45em .95em;min-height:0;
+  text-shadow:0 .12em #000;white-space:nowrap;cursor:pointer
 }
-.ge-manager section > * + * { margin: 0 }
-.ge-manager section:after, .ge-manager section:before {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  background: url('../../geode/APISheet.png') no-repeat;
-  background-size: 106.19% auto;
-  width: 102%;
-  left: -1%;
-  z-index: 1;
+.ge-manager button[aria-pressed=true]{background:#12dcdf}
+.ge-manager button:focus-visible,.ge-manager input:focus-visible{outline:3px solid #ffe34b}
+.ge-manager button:disabled{opacity:.3;cursor:default}
+.ge-manager header button.cancel,.ge-manager .ge-prev,.ge-manager .ge-next,.ge-manager button.ge-pin,.ge-manager button.ge-toggle{
+  padding:0;background:none;border:0;box-shadow:none;outline:0;border-radius:0
 }
-.ge-manager section:before { aspect-ratio: 825/120; background-size: 105.82% auto; background-position: 0 66.42%; top: -1.65em; clip-path: inset(0 0 48% 0) }
-.ge-manager section:after { aspect-ratio: 778/70; background-size: 112.2% auto; background-position: 0 35.79%; top: 99%; transform: scaleY(.45); transform-origin: top }
-.ge-manager nav { margin-top: -4.18em; display: flex; gap: .32em; align-self: start; min-height: 3em }
-.ge-manager button, .ge-manager .ge-open {
-  font: 900 .97em/1.12 'Trebuchet MS', system-ui, sans-serif;
-  color: #fff;
-  border: .54em solid transparent;
-  border-image: url('../../geode/GE_button_01.png') 15 fill;
-  text-shadow: 0 2px #080613, 1px 0 #080613, -1px 0 #080613;
-  padding: .1em .5em;
-  box-shadow: none;
-  background: none;
-  min-height: 0;
-  white-space: nowrap;
-  cursor: pointer;
+.ge-manager header button.cancel,.ge-manager .ge-prev,.ge-manager .ge-next{position:absolute;top:1.5em;left:3em;z-index:3}
+.ge-manager .ge-back{height:11.5em;width:9.8em;filter:drop-shadow(.45em .74em #0005)}
+.ge-manager .ge-prev,.ge-manager .ge-next{top:44%;left:3vw}
+.ge-manager .ge-next{left:auto;right:3vw}
+.ge-next .ge-back{transform:scaleX(-1)}
+.ge-manager .ge-page{display:flex;position:absolute;top:1.25em;right:1em;gap:.8em;align-items:center;max-width:28vw}
+.ge-manager .ge-page:before{content:'';width:2.35em;height:2.35em;border:.24em solid black;border-radius:50%;background:linear-gradient(#36ffe4,#13dbdc 50%,#12b9cd 51%,#008c90);box-shadow:.1em .2em #0004}
+.ge-manager .ge-type{font-size:0;min-width:0;display:flex;justify-content:center;align-items:center}
+.ge-manager .ge-type canvas{display:block;max-width:100%;width:auto;height:calc(4.7 * var(--u));object-fit:contain;pointer-events:none}
+.ge-manager .ge-page .ge-type canvas{height:calc(4.2 * var(--u));max-width:24vw}
+.ge-manager section{
+  --w:110em;position:absolute;top:50%;left:50.3%;transform:translate(-50%,-50%);
+  width:var(--w);height:64em;margin-top:3em;display:grid;grid-template-rows:9.5em 1fr;
+  background:#1b1326;padding:0;border-radius:0;overflow:visible;
+  box-shadow:0 0 0 .65em #08050b,0 0 0 2.8em #463065,0 0 0 4em #36254f,0 0 0 4.6em #08050b,0 0 0 5.1em white;
 }
-.ge-manager button[hidden] { display: none }
-.ge-manager button:focus-visible,.ge-manager summary:focus-visible { outline: 3px solid #ffdc26; outline-offset: 2px }
-.ge-manager nav button { display: flex; align-items: center; justify-content: center; gap: .35em; flex: 1; border-image-source: url('../../geode/GE_button_05.png'); padding: .25em .4em .55em; font-size: 1.05em }
-.ge-manager nav button[aria-pressed=true],.ge-manager button[aria-pressed=true],.ge-manager .ge-actions button:nth-child(2) { border-image-source: url('../../geode/GE_button_03.png') }
-.ge-manager .ge-controls { display: flex; gap: .4em; align-items: center; position: relative; z-index: 2; margin: .65em 0 .5em }
-.ge-controls label { font-size: 0; flex: 1; min-width: 0 }
-.ge-controls label input { font-size: var(--ge-size); border: 2px solid #614c78; padding: .48em .75em; background: #100b1b; color: white; width: 100%; margin: 0 }
-.ge-manager button.ge-view { display: grid; place-content: center; width: 2.5em; height: 2.5em; padding: 0; border-image-source: url('../../geode/GE_button_05.png') }
-.ge-manager .ge-list { position: relative; z-index: 2; overflow: auto; overscroll-behavior: contain; scrollbar-color: #b996f0 #140d21; padding-right: .25em }
-.ge-manager details.ge-entry { background: linear-gradient(130deg, #443458, #2d2240); margin-bottom: .36em; padding: .45em .68em; box-shadow: inset 0 1px #ffffff28, 0 2px #10091d }
-.ge-manager details > summary { color: white; display: flex; align-items: center; gap: .8em; list-style: none }
-.ge-manager details > summary::-webkit-details-marker {display: none}
-.ge-manager summary .ge-label { min-width: 0; flex: 1 }
-.ge-label > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-.ge-label b { font-weight: 1000; font-size: 1.18em }
-.ge-label span { color: #ffdc75; font-size: .85em }
-.ge-manager .ge-label small { color: #e2d6fa; font-size: .83em }
-.ge-manager .ge-logo { width: 4em; height: 4em; flex: none; border-radius: .65em; background: url('../../geode/LogoSheet.png') 34.55% 0 / 214% auto }
-.ge-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit }
-.ge-manager .ge-logo.loaded { background: none }
-.ge-state { font-size: .83em; color: #ddd2f4 }
-.ge-state.active { color: #a9fb70 }
-.ge-manager .warn { color: #ffb776 }
-.ge-manager .ge-info { padding: .65em; border-radius: .5em; background: #181221 }
-.ge-manager .ge-info > * + * { margin-top: .6em }
-.ge-manager .ge-info p { font: inherit }
-.ge-manager .ge-empty { text-align: center; margin: auto; padding: 1.1em; grid-column: 1/-1 }
-.ge-manager .ge-empty p { font-size: .95em; margin: .55em auto; max-width: 36em }
-.ge-manager .ge-empty h3 { font-size: 1.35em }
-.ge-manager .ge-empty button { margin-top: .6em }
-.ge-manager .ge-bottom, .ge-actions { display: flex; justify-content: center; gap: .8em; align-items: center; flex-wrap: wrap }
-.ge-manager .ge-bottom { margin-top: .25em; font-size: .85em; height: 2.4em }
-.ge-manager .ge-bottom button { padding: 0 .3em }
-.ge-manager footer { margin-top: 1.4em; flex-direction: column-reverse; gap: .3em }
-.ge-manager footer output { color: #fff1bc; text-align: center; font-size: .84em; max-height: 3em; overflow: auto }
-.ge-list[data-layout=compact] .ge-logo { width: 2em; height: 2em }
-.ge-list[data-layout=compact] .ge-label small { display: none }
-.ge-list[data-layout=grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5em, 1fr)); align-content: start; gap: .5em }
-.ge-list[data-layout=grid] details[open] { grid-column: 1/-1 }
-.ge-list[data-layout=grid] summary { flex-direction: column; text-align: center; gap: .25em }
-.ge-list[data-layout=grid] .ge-label { max-width: 100% }
-.ge-list[data-layout=grid] .ge-open { display: none }
-.ge-sprite { display:inline-block; width:1.32em; height:1.32em; background: url('../../geode/APISheet.png') no-repeat; flex: none }
-.ge-back { width: 7vmin; height: 7vmin; background-position: 72.7% 3.7%; background-size: 970% auto; filter: hue-rotate(-67deg); clip-path: inset(9% 0 6%) }
-.ge-install { background-position: 100% 13.18%; background-size: 1950% }
-.ge-world { background-position: 87.8% 13.8%; background-size: 974% }
-.ge-grid { background-position: 94.2% 13.3%; background-size: 1905% }
-.ge-featured { background-position: 36.4% 80.2%; background-size: 1030% }
-.ge-reload { background-position: 16.3% 74.1%; background-size: 1350% }
-.ge-mark { background: url('../../geode/LogoSheet.png') 35% 0 / 214% auto; width: 4.8em; height: 4.8em }
-.ge-recent { background: linear-gradient(#ffdc40,#ffdc40) 50% 27% / 13% 45% no-repeat,linear-gradient(40deg, transparent 45%, #ffdc40 46% 66%,transparent 67%) 88% 88% / 50% 48% no-repeat; border-radius: 50%; border: .16em solid #ffdc40 }
-.ge-list.ge-sprite, .ge-compact { background: repeating-linear-gradient(white 0 22%, transparent 22% 38%); height: 1.1em }
-.ge-compact { background: repeating-linear-gradient(white 0 14%, transparent 14% 28%) }
-@media(max-width: 680px) {
-  .ge-manager nav { gap: .14em }
-  .ge-manager nav button { font-size: .84em; padding: .15em .08em }
-  .ge-manager nav .ge-sprite, .ge-state { display: none }
-  .ge-manager section { padding-inline: .45em }
-  .ge-actions { gap: .14em; font-size: .86em }
-  .ge-manager .ge-logo { width: 3em; height: 3em }
-  .ge-manager section:before { top: -1em }
-  .ge-manager section { margin-top: 4.3em }
+.ge-manager section>*+*{margin:0}
+.ge-manager .ge-top,.ge-manager .ge-bottom{position:absolute;z-index:1;left:50%;transform:translateX(-50%);height:auto}
+.ge-manager .ge-top{width:118%;aspect-ratio:825/120;bottom:99.4%}
+.ge-manager .ge-bottom{width:111.4%;aspect-ratio:778/70;top:99%}
+.ge-manager nav{position:absolute;display:flex;inset:auto -2.35% calc(100% + 1.7em);z-index:2;height:9.5em;gap:1.9em}
+.ge-manager nav button{gap:1.5em;background:#1a1521;border:.39em solid #09060e;outline:.28em solid #110e17;flex:1;min-width:0;box-shadow:none;border-radius:1.75em;padding:0 1.25em}
+.ge-manager nav button[aria-pressed=true]{background:#655573;outline-color:#aa98bb}
+.ge-manager .ge-install{transform:rotate(-90deg);height:4.25em}
+.ge-manager .ge-controls{background:#54426c;display:flex;align-items:center;gap:1.45em;padding:1.45em 3.3em 1.45em 2.35em}
+.ge-controls label{position:relative;font-size:0;flex:1;min-width:0;margin:0}
+.ge-controls label input{width:100%;height:calc(6.5 * var(--u));padding:0 .45em;margin:0;font-size:calc(3 * var(--u));color:white;background:#372b47;border:none;border-radius:.34em}
+.ge-controls input::-webkit-search-cancel-button{display:none}
+.ge-controls label>.ge-type{position:absolute;top:0;bottom:0;left:var(--u);pointer-events:none;filter:brightness(.56)}
+.ge-controls label>.ge-type canvas{height:calc(5.4 * var(--u))}
+.ge-controls input:focus + span{display:none}
+.ge-manager .ge-square{height:5.7em;width:5.7em;padding:.5em}
+.ge-manager .ge-square .ge-sprite{width:3.75em;height:3.75em}
+.ge-manager .ge-clear{filter:hue-rotate(-48deg) saturate(3)}
+.ge-manager .ge-layouts,.ge-side{position:absolute;display:grid;gap:1em;top:calc(50% - 25em);left:calc(50% - 66.5em)}
+.ge-manager .ge-layouts button{width:6.05em;height:6.05em}
+.ge-manager .ge-list.ge-sprite,.ge-manager .ge-compact,.ge-manager .ge-grid{background:linear-gradient(#a3a2a6 45%,black 45% 54%,white 54%);border:.25em solid black;border-radius:.45em}
+.ge-manager .ge-grid{background:conic-gradient(white 25%,#aeefee 0 50%,white 0 75%,#aeefee 0);position:relative}
+.ge-grid:before,.ge-grid:after{content:'';position:absolute;top:45%;left:0;right:0;height:10%;background:black}
+.ge-grid:after{transform:rotate(90deg)}
+.ge-manager .ge-compact{border:0;background:linear-gradient(to right,white 48%,transparent 48% 57%,#8c8790 57%);clip-path:polygon(0 0,48% 0,48% 49%,100% 49%,100% 100%,0 100%)}
+.ge-manager .ge-side{left:6.3em;top:auto;bottom:4.5em;gap:2.85em}
+.ge-manager .ge-round{width:10.25em;height:10.25em;background:linear-gradient(#40384b 50%,#2f2839 50%,#231f2a);border-radius:50%;border:.46em solid black;outline:.39em solid white;box-shadow:.45em .95em #0005}
+.ge-manager .ge-round .ge-sprite{width:6.9em;height:6.6em}
+.ge-manager .ge-round .ge-packs{width:7.3em;height:5em}
+.ge-manager .ge-reset-view{position:absolute;bottom:4.5em;right:5.4em}
+.ge-manager div.ge-list{position:relative;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;display:grid;gap:.7em;align-content:start;padding:.75em 0 1.2em;min-height:0}
+.ge-manager div.ge-list[data-layout=grid]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ge-manager .ge-entry{display:flex;align-items:center;gap:1em;background:#30293b;border-radius:1em;padding:1em;min-width:0}
+.ge-entry summary{display:flex;flex:1;align-items:center;gap:.8em;min-width:0;cursor:pointer}
+.ge-entry summary::-webkit-details-marker{display:none}
+.ge-label{display:flex;flex-direction:column;min-width:0;align-items:flex-start}
+.ge-label span{max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:2.1em}
+.ge-manager .ge-label .ge-type canvas{height:calc(4.2 * var(--u))}
+.ge-manager .ge-logo,.ge-manager .ge-mark{position:relative;display:block;flex:none;width:9.4em;height:9.4em;border-radius:1.6em;background:url('../../geode/LogoSheet.png') 34.55% 0 / 214% auto}
+.ge-logo img{display:block;object-fit:contain;width:100%;height:100%;border-radius:inherit}
+.ge-manager .ge-logo.loaded{background:none}
+.ge-manager .ge-watching{position:absolute;right:-.35em;top:-.4em;color:#96ff49;font-size:2em}
+.ge-manager .ge-entry .row{gap:1em;justify-content:center;flex-wrap:nowrap}
+.ge-entry .row button{min-height:5.2em}
+.ge-entry .row small{font-size:1.65em;color:#c4b5d6}
+.ge-manager .ge-pin .ge-sprite{opacity:.35;width:3.6em;height:3.6em;filter:drop-shadow(.2em .2em black)}
+.ge-manager .ge-pin[aria-pressed=true] .ge-sprite{opacity:1}
+.ge-manager .ge-toggle .ge-sprite{width:5.8em;height:5.8em}
+.ge-entry.ge-disabled summary{opacity:.5}
+.ge-list[data-layout=grid] .ge-entry{flex-direction:column;height:31.45em;gap:0;justify-content:center;padding:1.5em .75em}
+.ge-list[data-layout=grid] summary{flex-direction:column;gap:.35em;width:100%}
+.ge-list[data-layout=grid] .ge-label{align-items:center;width:100%}
+.ge-list[data-layout=compact] .ge-label{flex-direction:row;align-items:center;gap:2em;flex:1}
+.ge-list[data-layout=compact] .ge-logo{height:5.6em;width:5.6em}
+.ge-list[data-layout=compact] .ge-label span:nth-child(3){display:none}
+.ge-manager .ge-pop{display:grid;position:absolute;inset:0;z-index:5;place-items:center;background:#0a0316ad}
+.ge-manager .ge-info,.ge-manager .ge-empty{font-size:clamp(13px,2.5vmin,22px);text-align:center}
+.ge-manager .ge-info{position:relative;overflow:auto;max-height:82dvh;width:min(82vw,33em);overflow-wrap:anywhere;background:#322740;border:.25em solid #09060e;outline:.18em solid white;border-radius:1em;padding:1.2em}
+.ge-info>*,.ge-empty>*{margin:.65em auto}
+.ge-info p,.ge-empty p{white-space:pre-line}
+.ge-manager .ge-pop-close{position:absolute;right:.8em;top:.7em;padding:.15em .5em;margin:0}
+.ge-info .row,.ge-empty .row{justify-content:center;gap:.85em}
+.ge-manager .ge-info h3{margin:.15em 1.8rem .75rem}
+.ge-info .warn{color:#ffad6a}
+.ge-manager .ge-info button,.ge-manager .ge-empty button{border-width:.15em;border-radius:.5em}
+.ge-manager .ge-empty{grid-column:1/-1;padding:1em;align-self:center;margin:0 auto}
+.ge-manager div.ge-list:has(.ge-empty){align-content:center}
+.ge-manager .ge-empty .ge-mark{width:4.5em;height:4.5em}
+.ge-manager .ge-empty .ge-type canvas{height:calc(6.4 * var(--u))}
+.ge-manager footer{position:absolute;bottom:.2em;left:0;right:0;pointer-events:none;justify-content:center;z-index:7}
+.ge-manager footer output{background:#1d142bea;text-align:center;color:white;width:auto;max-width:75vw;max-height:2.3em;overflow:auto;font-size:clamp(11px,2.05vmin,18px);padding:.18em .65em;border-radius:.45em;pointer-events:auto}
+@media(max-aspect-ratio: 7/5){
+  .gj-sheet.ge-manager[open]{--u:.72vw}
+  .ge-manager section{height:calc(100dvh - 54em);top:51%}
+  .ge-manager .ge-side{left:2vw;bottom:3em;display:flex}
+  .ge-manager .ge-reset-view{right:3vw;bottom:3em}
+  .ge-manager .ge-layouts{left:2vw;top:34%}
+  .ge-manager .ge-page{max-width:50vw}
+  .ge-manager .ge-page .ge-type canvas{max-width:40vw}
+  .ge-manager .ge-prev,.ge-manager .ge-next{top:65%;left:1vw}
+  .ge-manager .ge-next{left:auto;right:1vw}
 }
-@media(max-height: 470px) {
-  .ge-manager section { margin-top: 4em }
-  .ge-manager footer { margin-top: .9em }
-  .ge-manager .ge-empty .ge-mark { display: none }
+@media(max-aspect-ratio:1/1){
+  .ge-manager div.ge-list[data-layout=grid]{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ge-manager .ge-entry{font-size:1.75em}
+  .ge-manager .ge-label .ge-type canvas,.ge-entry button .ge-type canvas{height:calc(7 * var(--u))}
+  .ge-manager .ge-info .ge-type canvas{height:28px}
+  .ge-manager .ge-page .ge-type canvas{height:20px}
+  .ge-manager nav{gap:.8em}
+  .ge-manager nav button{padding:0 .5em;gap:.3em}
+  .ge-manager nav .ge-type canvas{height:calc(5.8 * var(--u))}
+  .ge-manager .ge-layouts button{height:8em;width:8em}
+  .ge-manager .ge-empty .ge-type canvas{height:30px}
 }
+
+.ge-port{padding:.65em;background:#201929;border-radius:.45em}
+.ge-port p,.ge-conversion p{margin:.4em auto;font-size:.9em}
+.ge-info .row{margin:.6em auto}

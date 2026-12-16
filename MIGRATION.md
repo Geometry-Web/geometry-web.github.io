@@ -1,12 +1,8 @@
 # WEB DASHERS integration guide
 
-## Running the game
+## Play online
 
-For a loopback-only preview with the companion, use `npm ci` and `npm run preview`, open [the local preview](http://127.0.0.1:3000) and choose **Settings → Geode → Connect**. Press Ctrl+C in the terminal to stop both services.
-
-### Running the client separately
-
-Use a recent Node.js release with npm. Run `npm ci` followed by `npm start` at the repository root. Open [localhost on port 3000](http://localhost:3000) in an up-to-date browser. Use an HTTP server for modules, workers and game assets. The Pages workflow deploys the static client on pushes to main. The companion runs separately on the player's computer.
+Open [Geometry Web](https://geometry-web.github.io/) in a modern browser. The game and browser mods run directly from the published site.
 
 | In the game | What to do |
 | --- | --- |
@@ -16,7 +12,7 @@ Use a recent Node.js release with npm. Run `npm ci` followed by `npm start` at t
 | Search | Enter a name or level ID. Use filters and page arrows, or open Featured. Click a creator with a public account ID to refresh their profile. My Levels searches local collections. |
 | Settings → Account | View the local player and look up public GD statistics by account ID. Pin a profile to refresh public data on opening Account. Clear saved ID removes the bookmark. |
 | Creator | Scores, Gauntlets, Lists and Map Packs request public game data. Versus is a two-player game on one device. The Map, Quests, Paths and garage rewards use local progress. Quests refresh at midnight UTC. |
-| Music | Use the music button on the main menu or pause the editor. Enter a game-approved Newgrounds song ID, choose Look up and Download. Preview saved songs here, or select Use song from the editor. Connect the companion if the browser cannot reach the service. |
+| Music | Use the music button on the main menu or pause the editor. Enter a game-approved Newgrounds song ID, choose Look up and Download. Preview saved songs here, or select Use song from the editor. |
 | Geode | Browse Installed, Featured, Download and Recent. Drop a package or choose Custom load. Hotload watches a compatible web pack for the current session. Native downloads require desktop Geode. See [examples](SDK.md#custom-load-and-hotloading). |
 | Settings → Graphics | Super Unload releases unused art and audio after a level. Free memory also clears cached responses from the menu. Toggle particles and the monitor. It samples Phaser FPS, frame time, page loading time, the last GD request, texture count and JS heap when available. |
 | Settings → Packs | Add items or install, review and disable JSON packs. See the [developer guide](SDK.md). |
@@ -25,13 +21,11 @@ Use a recent Node.js release with npm. Run `npm ci` followed by `npm start` at t
 
 Existing My Levels entries remain readable. Saving moves large level payloads to IndexedDB in `WebDashersProjects` and keeps the list and settings in localStorage. On browsers supporting IndexedDB enumeration, **My Levels → Find → Previous local projects** can import earlier project files on the same origin. A different browser profile, host or port has separate storage. Export files before clearing site data. Thumbnails and collections are local library information.
 
-### Optional local companion
+### Geode
 
-In a second terminal, run `npm run companion`. The Windows default is `I:/Steam/steamapps/common/Geometry Dash`. To use another library, set `GD_HOME` or run `npm run companion -- "D:/Games/Geometry Dash"`. Run `npm run companion -- --check` to scan once without serving. Leave the companion running for browser requests.
+Installed starts empty. **Browser mods** offers web versions of Rainbow Icon, Better Editor Trail and the Unlisted Objects secret coin. Choose **Install** and review permissions. **Featured**, **Download** and **Recent** read the live Geode index. Downloaded Windows binaries run in desktop Geometry Dash.
 
-Choose **Settings → Geode → Connect** and allow access to the local network if the browser requests it. This opts into scanning when the panel opens and routing supported public GD queries through the loopback service. Use Disconnect to forget this preference and Ctrl+C to stop the service. The browser can also import explicitly selected `.geode` packages and `mod.json` files.
-
-The companion reads root manifests, optional web packs and small logos from packages in `geode/mods`. Package presence does not establish that a mod is enabled or loaded. Check declared Windows targets, required dependencies and simple semantic versions in the panel. Exported settings are JSON drafts based on manifest defaults. The companion never executes a mod, installs packages, reads player saves or writes game files. If Geode is absent, the public relay can still run.
+Drop a DLL or .geode package on the menu to detect a compatible web version. Select **DLL → Web** to save an importable JSON file. The gold blocks button opens the same converter and Custom load. See [the SDK](SDK.md#dll-to-web) for supported inputs and limitations.
 
 ### File and gameplay compatibility
 
@@ -43,7 +37,7 @@ The compatibility target uses game family 22 and binary 51. A game family alone 
 
 ### Public services and accounts
 
-Search, ID lookup, downloads, daily and weekly data, creators and profiles depend on the upstream service. The browser can encounter CORS restrictions or unavailable relays. Public queries can go to the configured third-party proxy when the direct route or local companion is unavailable. Use the optional companion to query the game server from Node. Audio uses separate sources. The client deduplicates in-flight requests, keeps up to 12 recent responses and can keep 24 public search pages in Cache Storage for labeled fallback. A static deployment cannot run Node.
+Search, ID lookup, downloads, daily and weekly data, creators and profiles depend on the upstream service. The browser can encounter CORS restrictions or unavailable relays. Public queries can go to the configured third-party proxy when the direct route is unavailable. If the relays are down or at their usage limits, some features may be unavailable. Audio uses separate sources. The client deduplicates in-flight requests, keeps up to 12 recent responses and can keep 24 public search pages in Cache Storage for labeled fallback. A static deployment cannot run Node.
 
 WEB DASHERS retains its local profile. Public GD IDs, profile bookmarks and file credits do not verify a signed-in player. No authorized GD sign-in provider is configured. Private account linking, verified ownership, uploading and cloud save synchronization are unavailable. The client does not request GD passwords.
 
@@ -54,7 +48,7 @@ The file and protocol mappings use community documentation for [client level key
 Run `npm test` with Microsoft Edge installed or point `CHROME_PATH` at a Chromium executable. The default suite runs browser, module and Phaser workflow tests. Set optional environment variables before launching the suite.
 
 - `GMD_SAMPLE` holds semicolon-separated paths to real samples. `MOD_SAMPLE` points to a mod.json for the archive test.
-- `GD_HOME` enables the local companion test. Stop any running companion first so the test can use port 21909. `LIVE_GD=1` adds public service assertions. Network failures can fail this test.
+- `LIVE_GD=1` adds public service assertions. Network failures can fail this test.
 - `STRESS=1` checks the browser timer and samples JS heap during 30 repeated decodes. `EDITOR_SAMPLE=assets/levels/56199846.txt` measures time and timer ticks while opening a large level. `WD_PREVIEW=1` saves snapshots in the system temporary folder.
 
 External fixtures used during development were [gmdkit's example](https://github.com/UHDanke/gmdkit/blob/HEAD/data/gmd/offline/example_level.gmd), [GD Randomizer](https://github.com/Ekp14-dev/Geometry-dash-level-gdlvl), [Dark Conviction](https://github.com/daviddominic-lgtm/gdlvls) and [GDShare's manifest](https://github.com/HJfod/GDShare/blob/HEAD/mod.json). Supply local copies for the optional tests.

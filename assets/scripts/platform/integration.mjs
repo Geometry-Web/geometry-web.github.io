@@ -1,19 +1,22 @@
-import { description } from './format.mjs?v=3'
+import { loadFiles } from './mod-loader.mjs?v=4'
+import { convertMod } from './converter.mjs'
+import { showUnlisted,trailEnabled,rainbow } from './web-adapters.mjs'
+import { description } from './format.mjs?v=4'
 import { gameButton, run, isOpen, problem } from './controls.mjs?v=3'
-import * as projects from './projects.mjs?v=3'
-import * as items from './items.mjs?v=3'
-import { adapter, geode } from './geode.mjs?v=3'
+import * as projects from './projects.mjs?v=4'
+import * as items from './items.mjs?v=4'
+import { adapter, geode } from './geode.mjs?v=4'
 import * as assets from './assets.mjs'
-import * as effects from './effects.mjs'
-import * as creator from './creator.mjs'
-import { music, songInfo, saveSong } from './music.mjs'
+import * as effects from './effects.mjs?v=4'
+import * as creator from './creator.mjs?v=4'
+import { music, songInfo, saveSong } from './music.mjs?v=4'
 import * as progress from './progress.mjs'
-import * as runtime from './runtime.mjs?v=3'
+import * as runtime from './runtime.mjs?v=4'
 import * as services from './levels.mjs?v=3'
-import { createHome } from './home.mjs?v=3'
+import { createHome } from './home.mjs?v=4'
 
 window.WD = Object.freeze({
-  createHome,
+  createHome, showUnlisted, trailEnabled, rainbow,
   description,
   ...runtime,
   music,
@@ -36,6 +39,7 @@ window.WebDashers = Object.freeze({
   music: Object.freeze({ lookup: songInfo, download: saveSong }),
   registerItem: (value) => items.register(value, window._gameScene),
   getMod: adapter,
+  convertMod,
   getItem: (id) => structuredClone(items.catalog().find((i) => i.id === id)),
 })
 window.addEventListener('dragover', (event) => {
@@ -46,6 +50,11 @@ window.addEventListener('drop', (event) => {
   event.preventDefault()
   const scene = window._gameScene
   if (!scene || isOpen()) return
+  const files = Array.from(event.dataTransfer.files)
+  if (scene._menuActive && files.some(f => /\.(dll|geode|webdashers\.json)$/i.test(f.name))) {
+    geode(scene)
+    return run(scene, () => loadFiles(files))
+  }
   run(scene, () => {
     if (!scene._editorOverlay && !scene._searchOverlay && !scene._editorMenuContainer?.visible)
       throw Error('Open Create, Search or the editor pause menu before dropping a level.')

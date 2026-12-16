@@ -1327,7 +1327,7 @@ window.LevelObject = class LevelObject {
       const target=Phaser.Math.Clamp(Number(trig.raw[371]) || 1,0.25,4);
       const seconds=Phaser.Math.Clamp(Number(trig.raw[10]) || 0,0,60);
       this._wdZoomed=true;
-      this._zoomStep={start:this._scene.cameras.main.zoom,target,seconds,elapsed:0};
+      this._zoomStep={start:this._scene.cameras.main.zoom,target,seconds,elapsed:0, easing:+trig.raw[30]||0,rate:+trig.raw[85]||2};
       this.stepCameraZoom(0);
       return;
     }
@@ -1341,7 +1341,7 @@ window.LevelObject = class LevelObject {
     if(!z)return;
     z.elapsed+=dt;
     const fraction=z.seconds?Math.min(1,z.elapsed/z.seconds):1;
-    this._scene.cameras.main.setZoom(z.start+(z.target-z.start)*fraction);
+    this._scene.cameras.main.setZoom(z.start+(z.target-z.start)*Easing.sample(z.easing,z.rate,fraction));
     if(fraction===1)this._zoomStep=null;
   }
 
@@ -2680,6 +2680,7 @@ window.LevelObject = class LevelObject {
     textSprite._eeOrigAlpha = 1;
     textSprite._eeTextObject = true;
     textSprite._eeObjectId = linkedObjectId;
+    this._applyHideFlag(textSprite,levelObj);
     textSprite._eeEditorLayer = parseInt(levelObj.editorLayer ?? levelObj._raw?.[20] ?? levelObj._raw?.["20"] ?? 0, 10) || 0;
     textSprite._eeEditorLayer2 = parseInt(levelObj.editorLayer2 ?? levelObj._raw?.[61] ?? levelObj._raw?.["61"] ?? 0, 10) || 0;
 
@@ -2800,6 +2801,19 @@ window.LevelObject = class LevelObject {
     registerObjectSprite(sprite);
   }
 
+  _applyHideFlag(spr, obj) {
+    if (+obj._raw?.[135] !== 1) return;
+    if (window.isEditor) (this._wdHidden ||= new Set()).add(spr);
+    if (!window.isEditor || this._scene._editorPlaytestActive) spr.cameraFilter |= this._scene.cameras.main.id;
+  }
+  setPlaytestHidden(on) {
+    const mask = this._scene.cameras.main.id;
+    for (const spr of this._wdHidden || []) {
+      if (!spr.scene) { this._wdHidden.delete(spr); continue; }
+      spr.cameraFilter = on ? spr.cameraFilter | mask : spr.cameraFilter & ~mask;
+    }
+  }
+
   _spawnObject(levelObj) {
     this._dashTouchIndex = null;
     this._dashLdmTargets = null;
@@ -2827,6 +2841,12 @@ window.LevelObject = class LevelObject {
     const triggerBase = this._makeTriggerBase(levelObj, linkedObjectId);
 
     const triggerId=objectDef.wdTrigger || levelObj.id;
+    if (+triggerId === 2016) {
+      this._wdGuides ||= new Map();
+      for (const group of triggerBase.groups) this._wdGuides.set(group, {
+        ...triggerBase, cx: levelObj.x*2, cy: b(levelObj.y*2)
+      });
+    }
     if (Number(triggerId) === 1935 || Number(triggerId) === 1913 || WD.extraTriggers.has(+triggerId)) {
       this._timeWarpTriggers.push({ ...triggerBase, effectId: WD.extraTriggers.has(+triggerId) ? +triggerId : null, zoom: Number(triggerId)===1913, x: levelObj.x * 2, y: levelObj.y * 2,
         touchTriggered: String(levelObj._raw?.[11]) === "1", raw: levelObj._raw || {} });
@@ -3215,6 +3235,7 @@ window.LevelObject = class LevelObject {
   const registerObjectSprite = (spr) => {
     if (!spr) return;
     spr._eeObjectId = linkedObjectId;
+    this._applyHideFlag(spr,levelObj);
     if (invisibleBlockEntry) {
       spr._eeInvisibleBlockEntry = invisibleBlockEntry;
       spr._eeApproachAlpha = 0;
@@ -4238,6 +4259,8 @@ window.LevelObject = class LevelObject {
 
   *_spawnLevelObjects(_0x35f1ae) {
     const unknownObjectIds = new Set();
+    this._wdGuides?.clear();
+    this._wdHidden?.clear();
     this._invisibleBlockEntries.length = 0;
     this._activeInvisibleBlocks.clear();
     this._lastObjectX = 0;
@@ -5203,6 +5226,7 @@ window.LevelObject = class LevelObject {
         steps.push(center.cx, center.cy, rot.totalRad, Math.cos(rot.totalRad), Math.sin(rot.totalRad));
       }
     }
+    combo.stretch = this._wdEffects?.scales ? WD.groupScale(this, ids) : null;
     combo.mx = mx;
     combo.my = my;
     combo.spin = spin;
@@ -5227,6 +5251,17 @@ window.LevelObject = class LevelObject {
       const startY = spr._eeInitialBaseY !== undefined ? spr._eeInitialBaseY : (spr._origBaseY ?? spr.y);
       let finalX = startX + mx;
       let finalY = startY + my;
+      if (combo.stretch || spr._wdScaleBase) {
+        const scale = combo.stretch;
+        spr._wdScaleBase ||= [spr._eeObjScaleX ?? spr.scaleX, spr._eeObjScaleY ?? spr.scaleY];
+        spr._eeObjScaleX = spr._wdScaleBase[0] * (scale?.x ?? 1);
+        spr._eeObjScaleY = spr._wdScaleBase[1] * (scale?.y ?? 1);
+        if (spr.setScale) spr.setScale(spr._eeObjScaleX,spr._eeObjScaleY);
+        if (scale) {
+          finalX=scale.cx+(finalX-scale.cx)*scale.x;
+          finalY=scale.cy+(finalY-scale.cy)*scale.y;
+        } else delete spr._wdScaleBase;
+      }
       for (let k = 0; k < stepEnd; k += 5) {
         const dx = finalX - steps[k];
         const dy = finalY - steps[k + 1];
@@ -5273,6 +5308,17 @@ window.LevelObject = class LevelObject {
       const startY = col._eeInitialBaseY !== undefined ? col._eeInitialBaseY : (col._origBaseY ?? col.y);
       let finalX = startX + mx;
       let finalY = startY - my;
+      if (combo.stretch || col._wdScaleBase) {
+        const scale = combo.stretch;
+        col._wdScaleBase ||= [col.w,col.h];
+        col.w = col._wdScaleBase[0] * Math.abs(scale?.x ?? 1);
+        col.h = col._wdScaleBase[1] * Math.abs(scale?.y ?? 1);
+        if (scale) {
+          const cy = this._screenYToCollisionY(scale.cy);
+          finalX=scale.cx+(finalX-scale.cx)*scale.x;
+          finalY=cy+(finalY-cy)*scale.y;
+        } else delete col._wdScaleBase;
+      }
       for (let k = 0; k < flippedEnd; k += 4) {
         const dx = finalX - flipped[k];
         const dy = finalY - flipped[k + 1];
@@ -5333,6 +5379,11 @@ window.LevelObject = class LevelObject {
     if (cache) {
       const cached = cache.get(groupId);
       if (cached) return cached;
+    }
+    const guide = this._wdGuides?.get(groupId);
+    if (guide && this._isTriggerSaveObjectLive(guide.uid)) {
+      const off = this._getCombinedGroupOffset({ _eeGroups: guide.groups });
+      return { cx: guide.cx + off.x, cy: guide.cy + off.y };
     }
     const sprites = this._dedupeGroupList("_groupSpriteDedupe", this._groupSprites?.[groupId]) || [];
     let cx = 0, cy = 0, n = 0;

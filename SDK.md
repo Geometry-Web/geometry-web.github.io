@@ -50,32 +50,19 @@ console.log((await levels.validate(xml)).objects)
 
 ## Custom load and hotloading
 
-Save [Sunset](assets/scripts/platform/sunset.webdashers.json) locally. Open Geode from the menu, choose **Hotload**, select the JSON file and approve the menu permission. Return to the menu, edit the background hex color in the file and save it. The visible tab checks for changes every 1.5 seconds. **Stop watching** ends the watch. Disable the pack to restore the previous colors. Reloading the page ends watches but keeps installed packs. Browsers without file handles can use **Custom load** again after edits.
+Save [Sunset](assets/scripts/platform/sunset.webdashers.json) locally. Open Geode from the menu, click the gold blocks button and choose **Hotload**, select the JSON file and approve the menu permission. Return to the menu, edit the background hex color in the file and save it. The visible tab checks for changes every 1.5 seconds. **Stop watching** ends the watch. Disable the pack to restore the previous colors. Reloading the page ends watches but keeps installed packs. Browsers without file handles can use **Custom load** again after edits.
 
-A Geode package can supply a root `webdashers.json` or inline `mod.json.webdashers` with the same format. Use one source. ZIP members must use supported compression (store or deflate). The companion also supports **Hotload pack** for detected packages with a web definition. JavaScript and native binaries in packages are never executed. Native mods require desktop Geode.
+A Geode package can supply a root `webdashers.json` or inline `mod.json.webdashers` with the same format. Use one source. ZIP members must use supported compression (store or deflate). JavaScript and native binaries in packages are never executed. Native mods require desktop Geode.
 
 On a successful change, `webdashers:pack` fires with `{ id, version, enabled }` in `event.detail`. A changed ID, author, additional permissions or changed dependencies require review. Invalid updates retain the previous pack. Editor previews can update in place. Embedded project items take precedence and collision or trigger type changes require closing the editor.
 
-## Companion protocol v1
+## DLL to Web
 
-The optional [Node service](companion/server.mjs) binds to `127.0.0.1:21909`. Browser requests require the `X-Web-Dashers: 1` header and an allowed origin. Defaults allow the Geometry Web Pages site and localhost or 127.0.0.1 on port 3000. Requests use GET, omit credentials and reject redirects. See [setup](MIGRATION.md).
+The published site offers **DLL → Web** in Geode. Custom load and dropping files onto the main menu or Geode screen detect the same supported DLLs automatically. You can also install browser versions through **Browser mods** without selecting any files. No selected file is uploaded. The player approves pack permissions before installation.
 
-- `/v1/mods` returns `{ "protocol": 1, "mods": [...], "warnings": [...] }`. Each entry includes available public mod.json fields such as id, version, gd, developers, dependencies, settings and webdashers. The browser cannot request files by path.
-- After detection the page dispatches `webdashers:mods` with an array of IDs in `event.detail`. `WebDashers.getMod(id)` returns a copy of `{ manifest, warnings, source }` or null. Source is `companion` or `import`. Read a specific adapter as follows.
-
-```js
-window.addEventListener('webdashers:mods', ({ detail }) => {
-  if (detail.includes('garden.tools')) {
-    const mod = WebDashers.getMod('garden.tools')
-    console.log(mod.manifest.version, mod.warnings)
-  }
-})
-```
-
-- A compatible manifest may include a `webdashers` v1 pack. The Geode panel offers **Load web pack** before installation. For native packages whose schema excludes custom fields, distribute the JSON pack separately and include the `geode` permission and mapping.
-- For supported bool, string, int and float manifest settings the user can export `{ "protocol": 1, "id": "garden.tools", "version": "v1.0.0", "settings": { "enabled": true } }`. A cooperating mod must explicitly import the file and validate its own ID, version and values. There is no automatic write to the native installation or native process connection.
-- `/v1/gd/<endpoint>` forwards only allowlisted public fields for search, download, timed levels, song info, leaderboards, lists, map packs, gauntlets and public profile queries to the fixed GD server. The server supplies version parameters. Responses are text. This route takes no credentials or arbitrary URLs.
-
-- `/v1/song?id=803223` streams up to 32 MiB from a validated Newgrounds MP3 URL returned by [the game song service](https://boomlings.dev/endpoints/songs/getGJSongInfo). The companion accepts an ID only.
+- Use one Windows DLL named for the Geode mod ID. Optionally include a matching mod.json, logo.png and a webdashers.json or ID.webdashers.json in the same selection. The web pack ID must match the DLL basename or its geode.id must match. A developer can also bundle one UTF-8 JSON Windows RCDATA resource named WEBDASHERS or WEBGEODEMOD. Only a single web definition is accepted. The maximum JSON size is 512 KB.
+- The converter reads the header and supported resource data. The matching web definition takes priority. If absent, the mod ID selects a known browser implementation. These versions support color cycling for saumondeluxe.rainbow_icon, an outlined input trail for nwo5.better_editor_trail, and the secret coin toggle for legowiifun.unlisted_objects_in_editor. They cover specific features. An ID match does not authenticate the desktop mod.
+- **Save web mod** writes an importable .webdashers.json file. **Install web mod** adds it to Installed. An unsupported DLL requires an author-provided web implementation. There is no execution or machine-code translation of native DLLs.
+- `await WebDashers.convertMod(files)` accepts a FileList or array of Files and returns `{ pack, source, arch, mode }` on success. It rejects unrecognized inputs. `WebDashers.getMod(id)` returns manifest, warnings and source for recognized imports or web adapters.
 
 The Geode interface uses artwork from [Geode](https://github.com/geode-sdk/geode) 6.1.0 under the [Boost Software License](assets/geode/LICENSE.txt). The catalog loads from [the Geode index](https://api.geode-sdk.org/v1/mods).

@@ -63,21 +63,6 @@ window.getGdApiUrl = function (path) {
   return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
 };
 window.fetchGdApi = async function (path, options = {}) {
-  if (localStorage.getItem("wd.connect") === "true" && /^\/(getGJLevels21|downloadGJLevel22|getGJDailyLevel|getGJUserInfo20|getGJSongInfo|getGJScores20|getGJMapPacks21|getGJGauntlets21|getGJLevelLists)\.php$/.test(path)) {
-    const publicQuery = new URLSearchParams(options.body);
-    publicQuery.delete("secret");
-    try {
-      const reply = await fetch("http://127.0.0.1:21909/v1/gd" + path + "?" + publicQuery, {
-        headers: { "X-Web-Dashers": "1" }, credentials: "omit", redirect: "error",
-        signal: options.signal || AbortSignal.timeout(15000)
-      });
-      if (!reply.ok) throw new Error("HTTP " + reply.status);
-      return reply;
-    } catch (error) {
-      if (error.message.startsWith("HTTP ") || options.signal?.aborted) throw error;
-      // An offline companion leaves the existing browser transport available.
-    }
-  }
   const directUrl = window.useDirectInternet ? window.getGdApiUrl(path) : null;
   const proxyBase = (window._gdProxyUrl || "").replace(/\/$/, "");
   const proxyUrl = proxyBase ? `${proxyBase}${path.startsWith("/") ? "" : "/"}${path}` : null;
@@ -121,17 +106,6 @@ window.fetchGdAudio = async function (songUrl, options = {}) {
   throw lastError || new Error("No audio endpoint available");
 };
 window.fetchSongById = async function (songId, options = {}, songUrl = null) {
-  if (localStorage.getItem("wd.connect") === "true" && /^[1-9]\d{0,6}$/.test(String(songId))) {
-    try {
-      const audio = await fetch('http://127.0.0.1:21909/v1/song?id=' + songId, {
-        headers: { 'X-Web-Dashers': '1' }, credentials: 'omit', redirect: 'error',
-        signal: options.signal || AbortSignal.timeout(150000)
-      });
-      if (audio.ok) return audio;
-    } catch (error) {
-      if (options.signal?.aborted) throw error;
-    }
-  }
   try {
     const response = await fetch(`https://fetchsongid.lasokar.workers.dev/?id=${encodeURIComponent(songId)}`, options);
     if (response.ok) return response;

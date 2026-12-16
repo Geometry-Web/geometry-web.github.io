@@ -3,7 +3,6 @@ import { createServer } from 'node:http'
 import serve from 'serve-handler'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { companion } from '../companion/server.mjs'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,9 +11,6 @@ test('Integrated Phaser workflows', async () => {
   const server = createServer((req, res) => serve(req, res, { cleanUrls: false })).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const url = 'http://127.0.0.1:' + server.address().port
-  const bridge = process.env.GD_HOME
-    ? companion(join(process.env.GD_HOME, 'geode', 'mods'), [url]).listen(21909, '127.0.0.1')
-    : null
   const b = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'msedge' },
   )
@@ -82,7 +78,54 @@ test('Integrated Phaser workflows', async () => {
     await click('Close')
     assert.equal(await p.evaluate(() => _gameScene._geodeBadge.visible), true)
     await tap('Mods')
-    await p.getByText(/Connect to the local companion/).waitFor()
+    await p.getByText(/No mods installed/).waitFor()
+    await p.evaluate(async () => {
+      try {
+        await WebDashers.convertMod([new File(['bad'], 'saumondeluxe.rainbow_icon.dll')])
+      } catch (e) {
+        if (/valid header/.test(e.message)) return
+        throw e
+      }
+      throw Error('Invalid DLL was accepted based on its name')
+    })
+    await click('Browser mods')
+    p.once('dialog', d => d.accept())
+    await click('Install Rainbow icon')
+    await p.locator('.ge-entry summary').filter({hasText:'Rainbow icon (Web)'}).click()
+    await click('Uninstall')
+    await p.getByText(/No mods installed/).waitFor()
+    if (process.env.GD_HOME) {
+      const pick = async (id, action) => {
+        const choice = p.waitForEvent('filechooser')
+        await click(action)
+        await (await choice).setFiles(join(process.env.GD_HOME, 'geode', 'unzipped', id, id+'.dll'))
+      }
+      const id = 'saumondeluxe.rainbow_icon'
+      await click('DLL → Web')
+      await pick('geode.node-ids', 'Choose DLL or package')
+      await p.getByText(/needs a browser port/).waitFor()
+      await pick(id, 'Choose DLL or package')
+      const saved = p.waitForEvent('download')
+      await click('Save web mod')
+      const dl = await saved
+      const buffer = readFileSync(await dl.path())
+      assert.equal(JSON.parse(buffer).id, 'web.'+id)
+      assert.ok(buffer.length < 1024)
+      await click('Back to mods')
+      await click('Load mods')
+      const choice = p.waitForEvent('filechooser')
+      p.once('dialog', d => d.accept())
+      await click('Custom load')
+      await (await choice).setFiles({name:dl.suggestedFilename(),mimeType:'application/json',buffer})
+      await p.locator('.ge-entry summary').filter({hasText:'Rainbow icon (Web)'}).click()
+      await click('Uninstall')
+      await click('Load mods')
+      p.once('dialog', d => d.accept())
+      await pick(id, 'Custom load')
+      await p.locator('.ge-entry summary').filter({hasText:'Rainbow icon (Web)'}).click()
+      await click('Uninstall')
+    }
+    await click('Load mods')
     await p.getByRole('button', { name: 'Custom load' }).waitFor()
     const upload = p.waitForEvent('filechooser')
     p.once('dialog', (dialog) => dialog.accept())
@@ -92,7 +135,7 @@ test('Integrated Phaser workflows', async () => {
     await click('Uninstall')
     p.once('dialog', (dialog) => dialog.accept())
     await p.evaluate(async () => {
-      const { loadFile } = await import('/assets/scripts/platform/mod-loader.mjs')
+      const { loadFile } = await import('/assets/scripts/platform/mod-loader.mjs?v=4')
       const handle = await (await navigator.storage.getDirectory()).getFileHandle('test.json', {create:true})
       const pack = { ...(await (await fetch('assets/scripts/platform/example.json')).json()), menu: { background: '#1455fa' } }
       pack.permissions.push('menu')
@@ -118,6 +161,31 @@ test('Integrated Phaser workflows', async () => {
     assert.equal(await p.evaluate(() => _gameScene._bg.tintTopLeft), 0xffee00)
     await click('Close')
     assert.equal(await p.evaluate(() => _gameScene._geodeBadge.visible), false)
+    if (process.env.GD_HOME) {
+      for (const [id, feature] of [['nwo5.better_editor_trail', 'trailEnabled'], ['legowiifun.unlisted_objects_in_editor', 'showUnlisted']]) {
+        await p.evaluate(() => {
+          const input = document.createElement('input')
+          input.id = 'drop-test'
+          input.type = 'file'
+          input.hidden = true
+          document.body.append(input)
+        })
+        await p.setInputFiles('#drop-test', join(process.env.GD_HOME, 'geode', 'unzipped', id, id+'.dll'))
+        p.once('dialog', d => d.accept())
+        await p.evaluate(() => {
+          const input = document.querySelector('#drop-test')
+          const dataTransfer = new DataTransfer()
+          dataTransfer.items.add(input.files[0])
+          input.remove()
+          window.dispatchEvent(new DragEvent('drop', {dataTransfer}))
+        })
+        await p.locator('.ge-entry summary').first().click()
+        assert.equal(await p.evaluate(name => WD[name](), feature), true)
+        await click('Uninstall')
+        assert.equal(await p.evaluate(name => WD[name](), feature), false)
+        await click('Close')
+      }
+    }
     await tap('Exit')
     await click('Resume')
     // Keep the initial Daily request offline to exercise its recovery path.
@@ -126,9 +194,6 @@ test('Integrated Phaser workflows', async () => {
     await p.waitForFunction(() => !!_gameScene._dailyLevelPopup && !window._dailyLevelPromise)
     await p.waitForTimeout(650)
     await snap('daily-offline')
-    await tap('Companion')
-    await p.getByText('Geode mods', { exact: true }).waitFor()
-    await click('Close')
     await p.context().setOffline(false)
     await tap('Retry')
     await p.waitForFunction(() => !!_gameScene._dailyLevelPopup)
@@ -139,12 +204,6 @@ test('Integrated Phaser workflows', async () => {
     await snap('settings')
     await tap('Geode')
     await p.getByText('Geode mods', { exact: true }).waitFor()
-    if (bridge) {
-      await click('Connect')
-      await p.getByText(/packages detected/).waitFor()
-      console.log('Companion count', await p.locator('footer output').textContent())
-      await snap('mods')
-    }
     await click('Close')
     await tap('Packs')
     const extension = p.waitForEvent('filechooser')
@@ -429,6 +488,5 @@ test('Integrated Phaser workflows', async () => {
     await snap('end').catch(() => {})
     await b.close()
     server.close()
-    bridge?.close()
   }
 })

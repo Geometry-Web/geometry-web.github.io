@@ -45,28 +45,6 @@ test('GD transport deduplicates requests and rejects malformed responses', async
   await assert.rejects(request(true, { levelID: 123 }))
 })
 
-test('Companion only shares the manifest route with permitted browser origins', async () => {
-  const { companion } = await import('../companion/server.mjs')
-  const { once } = await import('node:events')
-  const origin = 'http://127.0.0.1:3000'
-  const server = companion('tests', [origin]).listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const url = 'http://127.0.0.1:' + server.address().port
-  const headers = { Origin: origin, 'X-Web-Dashers': '1' }
-  try {
-    assert.equal((await fetch(url + '/v1/mods', { headers: { Origin: origin } })).status, 403)
-    assert.equal(
-      (await fetch(url + '/v1/mods', { headers: { ...headers, Origin: 'https://invalid.example' } })).status,
-      403,
-    )
-    assert.equal((await fetch(url + '/v1/gd/invalid.php', { headers })).status, 404)
-    assert.equal((await fetch(url + '/v1/mods', { method: 'POST', headers })).status, 403)
-    const data = await (await fetch(url + '/v1/mods', { headers })).json()
-    assert.deepEqual(data, { protocol: 1, mods: [], warnings: [] })
-  } finally {
-    server.close()
-  }
-})
 test('Profile identity must match the requested GD account ID', async () => {
   const { profile } = await import('../assets/scripts/platform/levels.mjs')
   const sample = '1:Test:2:42:3:50:4:6:8:8:16:7'

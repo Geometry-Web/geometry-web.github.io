@@ -2884,8 +2884,8 @@ class GameScene extends UIScene {
         this._level.checkPlayerVisibilityTriggers?.(playerX);
         this._level.checkTouchPlayerVisibilityTriggers?.(playerX, this._state.y);
         if (this._isDual && !this._state2.isDead) this._level.checkTouchPlayerVisibilityTriggers?.(playerX, this._state2.y);
-        this._player?.setHidden?.(!!this._level.playerHidden);
-        if (this._isDual) this._player2?.setHidden?.(!!this._level.playerHidden);
+        this._player?.setHidden?.(!!(this._level.playerHidden||this._level._wdEffects?.hide1));
+        if (this._isDual) this._player2?.setHidden?.(!!(this._level.playerHidden||this._level._wdEffects?.hide2));
         if (this._level.checkTouchShakeTriggers) {
           this._level.checkTouchShakeTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
@@ -2946,6 +2946,7 @@ class GameScene extends UIScene {
         this._level.stepPulseTriggers(subStepDelta / 60, this._colorManager);
         this._colorManager.step(subStepDelta / 60);
         this._level.checkEnterEffectTriggers(playerX);
+        WD.rainbow(this);
         this._level.checkTimeWarpTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
         this._level.applyShakeToOffsets?.(this.time.now);
       }

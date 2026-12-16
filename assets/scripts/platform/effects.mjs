@@ -1,5 +1,7 @@
+import {logic,logicFields,ease,stepLogic} from './logic.mjs'
+export {groupScale} from './logic.mjs'
 // Whole-scene effects share the existing positional, touch and spawn scheduler.
-export const extraTriggers = new Set([1914, 1916, 2015, 2919, 2920, 2921, 2922, 3029, 3030, 3600])
+export const extraTriggers = new Set([...Object.keys(logicFields).map(Number),1914, 1916, 2015, 2919, 2920, 2921, 2922, 3029, 3030, 3600])
 const filters = { 2919: 'grayscale', 2920: 'sepia', 2921: 'invert', 2922: 'hue-rotate' }
 const clamp = (v, min, max) => Math.min(max, Math.max(min, Number(v) || 0))
 
@@ -16,6 +18,7 @@ export function resetEffects(level) {
     level.applyGroundTexture()
   }
   level._wdEffects = null
+  if(state.scales)level._applyGroupTransforms(new Set(Object.keys(state.scales).map(Number)))
 }
 
 export function runEffect(level, trigger) {
@@ -25,19 +28,21 @@ export function runEffect(level, trigger) {
   const state = level._wdEffects ??= { values: {}, transitions: {} }
   function move(name, value) {
     const duration = clamp(raw[10], 0, 120)
-    state.transitions[name] = { start: state.values[name] || 0, value, duration, time: 0 }
+    state.transitions[name] = { start: state.values[name] || 0, value, duration, time: 0, easing: +raw[30], rate: +raw[85]||2 }
   }
   if (id === 1914) {
     const group = Number(raw[71])
-    const { cx, cy } = level._getGroupCenter(group)
-    const follow = group && level._groupSprites?.[group]?.length
-    if (+raw[101] !== 2) move('staticX', follow ? cx - scene._cameraX - screenWidth / 2 : 0)
-    if (+raw[101] !== 1) move('staticY', follow ? cy + scene._cameraY - screenHeight / 2 : 0)
+    const follow = !+raw[110] && group && (level._wdGuides?.has(group) || level._groupSprites?.[group]?.length)
+    for (const name of ['staticX','staticY']) {
+      if (+raw[101] === (name==='staticX'?2:1)) continue
+      move(name,0)
+      state[name]=follow ? group : 0
+    }
   } else if (id === 1916) {
     if (+raw[101] !== 2) move('x', clamp(raw[28], -500, 500) * 2)
     if (+raw[101] !== 1) move('y', clamp(raw[29], -500, 500) * -2)
   } else if (id === 2015) {
-    move('angle', clamp(raw[68], -3600, 3600))
+    move('angle', (+raw[452] ? state.values.angle || 0 : 0) + clamp(raw[68], -3600, 3600))
   } else if (filters[id]) {
     move(filters[id], id === 2922 ? clamp(raw[176], -3600, 3600) : clamp(raw[176], 0, 1))
   } else if (id === 3029) {
@@ -53,10 +58,10 @@ export function runEffect(level, trigger) {
       window._groundId = ground
       level.applyGroundTexture()
     }
-  } else if (id === 3600 && trigger.x > 0) {
+  } else if ((id === 1931 || id === 3600) && trigger.x > 0) {
     state.end ??= level.endXPos
     level.endXPos = Math.min(level.endXPos, Math.max(trigger.x, scene._playerWorldX))
-  }
+  } else if (logicFields[id]) logic(level,trigger,state)
   stepEffects(level, 0)
 }
 
@@ -64,12 +69,22 @@ export function stepEffects(level, dt, dirty = false) {
   const state = level._wdEffects
   if (!state) return
   const scene = level._scene
+  stepLogic(level,state,dt,dirty)
   const values = state.values
+  // Resolve guides in the level coordinate system on each frame, including
+  // moves after the camera has finished interpolating.
+  for (const name of ['staticX','staticY']) if(state[name]) {
+    const {cx,cy}=level._getGroupCenter(state[name])
+    const v=name==='staticX'?cx-scene._cameraX-screenWidth/2:cy+scene._cameraY-screenHeight/2
+    if(state.transitions[name])state.transitions[name].value=v
+    else values[name]=v
+    dirty=true
+  }
   for (const name in state.transitions) {
     const step = state.transitions[name]
     step.time += dt
     const progress = step.duration ? Math.min(1, step.time / step.duration) : 1
-    values[name] = step.start + (step.value - step.start) * progress
+    values[name] = step.start + (step.value - step.start) * ease(step,progress)
     if (progress >= 1) delete state.transitions[name]
     dirty = true
   }

@@ -85,8 +85,7 @@ function browse(scene, kind, initial = 0, filter = '') {
     } catch (err) {
       if (request !== serial || !panel.root.open) return
       panel.status.textContent = err.message
-      el(list, 'p', 'No results were returned. Try again or connect the local companion.')
-      button(list, 'Companion', () => window.WD.geode(scene))
+      el(list, 'p', 'No results were returned. Check the connection and retry.')
       prev.disabled = page === 0
     }
   }

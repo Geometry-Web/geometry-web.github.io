@@ -1,8 +1,11 @@
-import { checks, target } from './extensions.mjs?v=3'
-import { plugins, enabled, install, setPack } from './items.mjs?v=3'
-import { sheet, row, el, input, button, choose, download, readLocal, storeLocal, run } from './controls.mjs?v=3'
-import { manager, state, entries, logos, watches, stopWatch, loadFile, pickWatch, watchMod, detect, disconnect, forget } from './mod-loader.mjs'
-export { adapter } from './mod-loader.mjs'
+import { converter } from './converter.mjs'
+import { checks, target } from './extensions.mjs?v=4'
+import { plugins, install, setPack } from './items.mjs?v=4'
+import { sheet, row, el, input, button, download, readLocal, storeLocal, run } from './controls.mjs?v=3'
+import { manager, state, entries, logos, watches, stopWatch, loadFiles, pickWatch, watchMod, canWatch, poll, forget } from './mod-loader.mjs?v=4'
+import { art, lettering } from './geode-art.mjs'
+import { webAdapter,ports } from './web-adapters.mjs'
+export { adapter } from './mod-loader.mjs?v=4'
 
 function settings(box, m) {
   const fields = []
@@ -44,208 +47,320 @@ function settings(box, m) {
 const api = 'https://api.geode-sdk.org/v1/mods'
 const creator = (m) => Array.isArray(m.developers) ? m.developers.map((x) => x?.display_name || x).join(', ') : m.developer || m.author || 'Unknown developer'
 const tabs = ['Installed', 'Featured', 'Download', 'Recent']
-function sprite(parent, name) {
-  const node = el(parent, 'span', '', 'ge-sprite ge-' + name)
-  node.setAttribute('aria-hidden', 'true')
-  parent.prepend(node)
-}
 function remoteInfo(record) {
   const version = record.versions[0]
   if (!version || !/^[\w.-]+$/.test(record.id)) throw Error('Invalid catalog response.')
   return { ...version, id: record.id, developers: record.developers, remote: true, downloads: record.download_count }
 }
+
 export function geode(scene) {
-  const p = sheet(scene, 'Geode mods')
+  const p=sheet(scene,'Geode mods')
   p.root.classList.add('ge-manager')
-  const header = p.root.querySelector('header')
-  const back = header.querySelector('button')
-  back.textContent = ''
-  sprite(back, 'back')
-  const waves = el(p.root, 'div', null, 'ge-waves')
-  for (let i = 0; i < 4; i++) el(waves, 'i')
-  const bar = el(p.inner, 'nav')
-  const controls = el(p.inner, 'div', null, 'ge-controls')
-  const q = input(controls, 'Filter packages')
-  q.placeholder = 'Search mods…'
-  q.type = 'search'
-  const list = el(p.inner, 'div', null, 'ge-list')
-  const foot = el(p.inner, 'div', null, 'ge-bottom')
-  const buttons = el(p.footer, 'div', null, 'ge-actions')
-  const first = !readLocal('wd.geodeIntroSeen', false)
-  storeLocal('wd.geodeIntroSeen', true)
-  scene._geodeBadge?.setVisible(false)
-  let tab = 0, page = 1, serial = 0, pending, debounce, layout = readLocal('wd.layout', 'list')
-  const tabsUI = tabs.map((name, i) => {
-    const t = button(bar, name, () => {
-      tab = i
-      q.value = ''
-      page = 1
-      render()
-    })
-    sprite(t, ['install', 'featured', 'world', 'recent'][i])
-    return t
-  })
-  const layouts = ['list', 'compact', 'grid'].map((name) => {
-    const b = button(controls, '', () => {
-      layout = name
-      storeLocal('wd.layout', name)
-      list.dataset.layout = layout
-      layouts.forEach((node) => node.setAttribute('aria-pressed', node === b))
-    }, 'ge-view')
-    b.setAttribute('aria-label', name + ' view')
-    b.setAttribute('aria-pressed', layout === name)
-    sprite(b, name)
+  const back=p.root.querySelector('header button')
+  back.textContent=''
+  const sprite=(parent,name)=>art(scene,parent,name)
+  const label=(parent,text,style)=>lettering(scene,el(parent,'span'),String(text),style)
+  const icon=(parent,title,artName,action,cls='ge-square')=>{
+    const b=button(parent,'',action,cls)
+    b.title=title
+    b.setAttribute('aria-label',title)
+    sprite(b,artName)
     return b
-  })
-  list.dataset.layout = layout
-  const refresh = button(controls, '', () => tab ? render() : detect(true), 'ge-view')
-  refresh.setAttribute('aria-label', 'Refresh')
-  sprite(refresh, 'reload')
-  const connect = button(buttons, 'Connect', async () => {
-    if (readLocal('wd.connect', false)) return disconnect()
-    storeLocal('wd.connect', true)
-    await detect(true)
-  })
-  function afterLoad() {
-    tab = 0
-    page = 1
-    q.value = ''
+  }
+  sprite(back,'back')
+  const waves=el(p.root,'div',null,'ge-waves')
+  for(let i=0;i<5;i++) el(waves,'i')
+  sprite(p.inner,'top')
+  sprite(p.inner,'bottom')
+  const nav=el(p.inner,'nav')
+  const tools=el(p.inner,'div',null,'ge-controls')
+  const q=input(tools,'Filter packages')
+  q.type='search'
+  const hint=label(q.parentElement,'Search Mods')
+  const list=el(p.inner,'div',null,'ge-list')
+  const layouts=el(p.root,'div',null,'ge-layouts')
+  const pageInfo=el(p.root,'div',null,'ge-page')
+  const totals=el(pageInfo,'b')
+  const windowBox=el(p.root,'div',null,'ge-pop')
+  windowBox.hidden=true
+  let previous
+  function hide() {
+    for(const sibling of p.root.children) sibling.inert=false
+    windowBox.hidden=true
+    windowBox.replaceChildren()
+    previous?.focus?.()
+  }
+  function popup(title) {
+    if(windowBox.hidden) previous=document.activeElement
+    for(const sibling of p.root.children) sibling.inert=sibling!==windowBox
+    windowBox.hidden=false
+    windowBox.replaceChildren()
+    const panel=el(windowBox,'div',null,'ge-info')
+    panel.setAttribute('role','dialog')
+    panel.setAttribute('aria-label',title)
+    const close=button(panel,'×',hide,'ge-pop-close')
+    close.setAttribute('aria-label','Back to mods')
+    lettering(scene,el(panel,'h3'),title,'gold')
+    close.focus()
+    return panel
+  }
+  windowBox.onclick=e=>{if(e.target===windowBox)hide()}
+  p.root.oncancel=e=>{e.preventDefault();if(windowBox.hidden)p.close();else hide()}
+  let tab=0,page=1,serial=0,pending,debounce,sort='name',filter='all'
+  let layout=readLocal('wd.layout','grid')
+  const pinned=new Set(readLocal('wd.modPins'))
+  storeLocal('wd.geodeIntroSeen',true)
+  scene._geodeBadge?.setVisible(false)
+  function reset() {
+    q.value=''
+    sort=tab===3?'recently_published':tab?'downloads':'name'
+    filter='all'
+    page=1
     render()
   }
-  button(buttons, 'Custom load', () => choose('.geode,.json', async (file) => {
-    if (!p.root.open) return
-    await loadFile(file)
-    afterLoad()
-  }, true))
-  if (window.showOpenFilePicker)
-    button(buttons, 'Hotload', async () => { await pickWatch(); afterLoad() })
-  button(buttons, 'Export list', () => download(JSON.stringify(entries(), null, 2), 'mods.json'))
-  p.root.ondragover = (e) => { e.preventDefault(); e.stopPropagation() }
-  p.root.ondrop = (event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    run(scene, async () => {
-      for (const file of event.dataTransfer.files) await loadFile(file)
+  const tabsUI=tabs.map((name,i)=>{
+    const b=button(nav,'',()=>{tab=i;reset()})
+    sprite(b,['install','featured','world','recent'][i])
+    label(b,name)
+    return b
+  })
+  const layoutButtons=['compact','list','grid'].map(name=>{
+    const b=icon(layouts,name+' view',name,()=>{
+      layout=name
+      storeLocal('wd.layout',name)
+      setLayout()
+    })
+    return b
+  })
+  function setLayout() {
+    list.dataset.layout=layout
+    layoutButtons.forEach((b,i)=>b.setAttribute('aria-pressed',['compact','list','grid'][i]===layout))
+  }
+  setLayout()
+  function options(title,values,current,set) {
+    const panel=popup(title)
+    const rowBox=row(panel)
+    for(const [key,text] of Object.entries(values)) {
+      const b=button(rowBox,text,()=>{set(key);page=1;hide();render()})
+      b.setAttribute('aria-pressed',key===current)
+    }
+  }
+  icon(tools,'Sort mods','sort',()=>options('Sort mods',tab?{downloads:'Downloads',recently_published:'Recently published',recently_updated:'Recently updated'}:{name:'Name',developer:'Developer',recent:'Last imported'},sort,v=>sort=v))
+  icon(tools,'Filter mods','filter',()=>options('Filter mods',tab?{browser:'Browser mods',all:'All platforms',win:'Windows',mac:'macOS',android:'Android',ios:'iOS'}:{all:'All',enabled:'Enabled packs',packs:'Web packs',dll:'Windows DLLs',native:'Native packages',pinned:'Pinned'},filter,v=>{if(v==='browser')browserMods();else filter=v}))
+  const clear=icon(tools,'Clear search and filters','clear',reset)
+  const side=el(p.root,'div',null,'ge-side')
+  icon(side,'Refresh','reload',async()=>{
+    if(!tab && watches.size) await poll()
+    else if(!tab) state.notice='Library refreshed.'
+    render()
+  },'ge-round')
+  function afterLoad() {
+    if(!p.root.open)return
+    hide()
+    tab=0
+    reset()
+  }
+  function fileInput() {
+    const picker=document.createElement('input')
+    picker.type='file'
+    picker.multiple=true
+    picker.accept='.dll,.geode,.json,.png'
+    picker.onchange=()=>run(scene,async()=>{
+      if (!p.root.open || !picker.files.length)return
+      await loadFiles(picker.files)
       afterLoad()
     })
+    picker.click()
   }
-
-  function draw(m, all) {
-    const pack = m.localPack
-    const native = !pack && !m.remote
-    const issues = native ? checks(m, all) : []
-    const box = el(list, 'details', null, 'ge-entry')
-    const head = el(box, 'summary')
-    const src = m.remote ? api + '/' + m.id + '/logo' : logos.get(m.id)
-    const thumb = el(head, 'div', null, 'ge-logo')
-    if (src) {
-      const logo = el(thumb, 'img')
-      logo.alt = ''
-      logo.loading = 'lazy'
-      logo.onerror = () => logo.remove()
-      logo.onload = () => thumb.classList.add('loaded')
-      logo.src = src
+  const openConverter=()=>converter(scene,popup,afterLoad)
+  function browserMods(){
+    const panel=popup('Browser mods')
+    el(panel,'small','These browser versions work directly in Geometry Web.')
+    for (const id of Object.keys(ports)) {
+      const pack=webAdapter({id})
+      const item=el(panel,'div',null,'ge-port')
+      el(item,'b',pack.name)
+      el(item,'p',pack.description)
+      const active=plugins().find(x=>x.id===pack.id)
+      const controls=row(item)
+      if(active)button(controls,active.enabled?'Disable':'Enable',()=>{
+        setPack(scene,pack.id,active.enabled?'disable':'enable')
+        browserMods()
+      })
+      else button(controls,'Install '+ports[id][0],()=>{if(install(scene,pack))afterLoad()})
     }
-    const text = el(head, 'div', null, 'ge-label')
-    el(text, 'b', m.name)
-    el(text, 'span', 'v' + String(m.version).replace(/^v/, '') + '  •  ' + creator(m))
-    if (m.description) el(text, 'small', m.description)
-    const status = pack ? watches.has(m.id) ? 'Watching' : m.enabled ? 'Enabled' : 'Disabled' :
-      m.remote ? Number(m.downloads).toLocaleString() + ' ↓' : issues.length ? 'Check' : 'Native'
-    el(head, 'span', status, 'ge-state ' + (pack && m.enabled ? 'active' : issues.length ? 'warn' : ''))
-    el(head, 'span', 'View', 'ge-open')
-    box.ontoggle = () => {
-      if (!box.open || box.childElementCount > 1) return
-      const info = el(box, 'div', null, 'ge-info')
-      el(info, 'h3', m.id)
-      el(info, 'p', m.description || m.name)
-      const actions = row(info)
-      if (pack) {
-        el(info, 'small', 'Web pack • ' + m.permissions.join(', '))
-        for (const op of [m.enabled ? 'Disable' : 'Enable', 'Uninstall'])
-          button(actions, op, () => {
-            setPack(scene, m.id, op === 'Uninstall' ? 'remove' : op.toLowerCase())
-            state.notice = ''
-            render()
-          })
-        if (watches.has(m.id)) button(actions, 'Stop watching', () => stopWatch(m.id))
-      } else {
-        const win = m.gd?.win || (typeof m.gd === 'string' ? m.gd : 'unspecified')
-        el(info, 'p', 'Windows GD ' + win + ' • Geode ' + (m.geode || 'unspecified') + '\nNative code runs in desktop Geode. Browser target ' + target + '.')
-        if (issues.length) el(info, 'p', issues.join('\n'), 'warn')
-        if (m.remote) {
-          button(actions, 'Download .geode', () => {
-            const url = api + '/' + m.id + '/versions/' + encodeURIComponent(m.version) + '/download'
-            window.open(url, '_blank', 'noopener,noreferrer')
-          })
-          button(actions, 'Mod page', () => window.open('https://geode-sdk.org/mods/' + m.id, '_blank', 'noopener'))
-        } else {
-          const local = state.detected?.includes(m)
-          el(info, 'small', (local ? 'Companion' : 'Imported') + ' • Dependencies ' + JSON.stringify(m.dependencies || {}))
-          for (const ext of enabled().filter((x) => x.geode?.id === m.id))
-            el(info, 'p', ext.name + ' • ' + ext.geode.note)
-          if (m.webdashers?.apiVersion === 1) {
-            button(actions, 'Load web pack', () => { if (install(scene, m.webdashers, 'replace')) render() })
-            if (local) button(actions, 'Hotload pack', () => watchMod(m))
-          }
-          if (!local) button(actions, 'Forget', () => forget(m.id))
-          if (m.settings) settings(info, m)
+  }
+  function loadActions(parent) {
+    const buttons=row(parent)
+    button(buttons,'Browser mods',browserMods)
+    button(buttons,'DLL → Web',openConverter)
+    button(buttons,'Custom load',()=>fileInput())
+    if(window.showOpenFilePicker)button(buttons,'Hotload',async()=>{await pickWatch();afterLoad()})
+  }
+  function importPanel() {
+    const panel=popup('Load mods')
+    el(panel,'p','Browse online packs or choose files for an optional custom import.')
+    loadActions(panel)
+    el(panel,'p','Custom load detects supported DLLs automatically. Add a matching webdashers.json for other mods. Windows code requires desktop Geode.')
+    el(panel,'small','Hotload watches your chosen web pack while this tab is open.')
+  }
+  icon(side,'Load mods','packs',importPanel,'ge-round')
+  icon(side,'Mod settings','settings',()=>{
+    const panel=popup('Mod settings')
+    const actions=row(panel)
+    button(actions,'Load mods',importPanel)
+    button(actions,'DLL → Web',openConverter)
+    button(actions,'Editor packs',()=>window.WD.manage(scene))
+    button(actions,'Export list',()=>download(JSON.stringify(entries(),null,2),'mods.json')).disabled=!entries().length
+    for(const [id] of watches)button(panel,'Stop watching '+id,()=>{stopWatch(id);hide()})
+    el(panel,'small','Installed shows the web packs and imports you chose in this browser.')
+  },'ge-round')
+  icon(p.root,'Reset view','reset',()=>{layout='grid';storeLocal('wd.layout',layout);setLayout();tab=0;reset()},'ge-round ge-reset-view')
+  p.root.ondragover=e=>{e.preventDefault();e.stopPropagation()}
+  p.root.ondrop=e=>{
+    e.preventDefault()
+    e.stopPropagation()
+    const files=Array.from(e.dataTransfer.files)
+    run(scene,async()=>{await loadFiles(files);afterLoad()})
+  }
+  const prev=icon(p.root,'Previous page','back',()=>{page--;render()},'ge-prev')
+  const next=icon(p.root,'Next page','back',()=>{page++;render()},'ge-next')
+  function draw(m,all) {
+    const pack=m.localPack
+    const issues=pack||m.remote?[]:checks(m,all)
+    const box=el(list,'article',null,'ge-entry')
+    const key=(pack?'pack:':'mod:')+m.id
+    const head=el(box,'summary')
+    head.onclick=()=>details()
+    const src=pack && m.geode && Object.hasOwn(ports,m.geode.id)?'https://cdn.geode-sdk.org/mods/'+m.geode.id+'/logo.png':m.remote?'https://cdn.geode-sdk.org/mods/'+m.id+'/logo.png':logos.get(m.id)
+    const thumb=el(head,'div',null,'ge-logo')
+    if(src){
+      const img=el(thumb,'img')
+      img.alt=''
+      img.referrerPolicy='no-referrer'
+      img.loading='lazy'
+      img.onerror=()=>img.remove()
+      img.onload=()=>thumb.classList.add('loaded')
+      img.src=src
+    }
+    const text=el(head,'div',null,'ge-label')
+    label(text,m.name)
+    label(text,m.version==='unknown'?'DLL · '+m.dll?.arch:'v'+String(m.version).replace(/^v/,''),'green')
+    label(text,creator(m),'gold')
+    const actions=row(box)
+    if(!m.remote){
+      const pin=icon(actions,pinned.has(key)?'Unpin':'Pin','pin',()=>{
+        if(pinned.has(key))pinned.delete(key)
+        else pinned.add(key)
+        storeLocal('wd.modPins',[...pinned])
+        render()
+      },'ge-pin')
+      pin.setAttribute('aria-pressed',pinned.has(key))
+    }
+    const builtin=!pack && webAdapter(m)
+    const available=m.webdashers||builtin
+    const active=pack?m:available?plugins().find(x=>x.id===available.id):null
+    if(active){
+      const toggle=icon(actions,active.enabled?'Disable pack':'Enable pack',active.enabled?'yes':'no',()=>{
+        setPack(scene,active.id,active.enabled?'disable':'enable')
+        render()
+      },'ge-toggle')
+      box.classList.toggle('ge-disabled',!active.enabled)
+    } else if (!m.remote && !available) el(actions,'small',m.dll?'DLL':'Native')
+    if(watches.has(m.id))el(thumb,'span','●','ge-watching').title='Watching'
+    label(button(actions,'',details),'View')
+    function details(){
+      const info=popup(m.name)
+      el(info,'b',m.id)
+      if(m.description)el(info,'p',m.description)
+      const actions=row(info)
+      if(pack) {
+        el(info,'small','Web pack • '+m.permissions.join(', '))
+        for(const op of [m.enabled?'Disable':'Enable','Uninstall'])button(actions,op,()=>{
+          setPack(scene,m.id,op==='Uninstall'?'remove':op.toLowerCase())
+          state.notice=''
+          hide()
+          render()
+        })
+        if(watches.has(m.id))button(actions,'Stop watching',()=>{stopWatch(m.id);hide()})
+        return
+      }
+      const win=m.gd?.win||(typeof m.gd==='string'?m.gd:'unspecified')
+      if(m.dll)el(info,'p',m.dll.name+' • '+m.dll.arch+' • '+Math.ceil(m.dll.bytes/1024)+' KiB')
+      el(info,'p','Windows GD '+win+' • Geode '+(m.geode||'unspecified')+'\nNative code requires desktop Geode. Browser target '+target+'.')
+      if(issues.length)el(info,'p',issues.join('\n'),'warn')
+      if(m.remote){
+        if(builtin){
+          el(info,'p','Browser version • '+builtin.description)
+          if(!active)button(actions,'Install web version',()=>{if(install(scene,builtin))afterLoad()})
         }
+        button(actions,'Download .geode',()=>window.open(api+'/'+m.id+'/versions/'+encodeURIComponent(m.version)+'/download','_blank','noopener,noreferrer'))
+        button(actions,'Mod page',()=>window.open('https://geode-sdk.org/mods/'+m.id,'_blank','noopener'))
+        return
       }
+      if(m.dependencies)el(info,'small','Dependencies '+JSON.stringify(m.dependencies))
+      if(available){
+        if(builtin&&!m.webdashers)el(info,'p',builtin.description)
+        if(!active)button(actions,'Load web pack',()=>{if(install(scene,available,'replace')){hide();render()}})
+        if(m.webdashers&&canWatch(m.id))button(actions,'Hotload pack',async()=>{await watchMod(m);hide()})
+      } else el(info,'small','Desktop only. Select a matching web pack to add browser features.')
+      button(actions,'Forget',()=>{forget(m.id);hide()})
+      if(m.settings)settings(info,m)
     }
   }
-  function show(data, count, all) {
+  const perPage=24
+  function show(data,count,all) {
     list.replaceChildren()
-    list.scrollTop = 0
-    if (!data.length) {
-      const empty = el(list, 'div', null, 'ge-empty')
-      sprite(empty, 'mark')
-      el(empty, 'h3', tab || q.value ? 'No matching mods' : 'Load your mods')
-      if (!tab && !q.value) {
-        el(empty, 'p', 'Connect to the local companion to read installed packages, or drop a .geode or JSON file here.')
-        el(empty, 'p', 'Custom load installs compatible web packs. Hotload watches your edits while you play.')
-        button(empty, 'Browse featured mods', () => tabsUI[1].click())
-      }
+    list.scrollTop=0
+    if(!data.length) {
+      const empty=el(list,'div',null,'ge-empty')
+      sprite(empty,'mark')
+      const clean=!tab&&!q.value&&filter==='all'
+      lettering(scene,el(empty,'h3'),clean?'No mods installed':'No matching mods')
+      if(clean){
+        el(empty,'p','Browse web versions or convert a Geode mod.')
+        const buttons=row(empty)
+        button(buttons,'Browser mods',browserMods)
+        button(buttons,'DLL → Web',openConverter)
+        button(buttons,'Browse Geode',()=>tabsUI[2].click())
+        el(empty,'small','Drop a .dll, .geode or JSON file to import it.')
+      } else button(empty,'Show all',reset)
     }
-    for (const m of data) draw(m, all)
-    foot.replaceChildren()
-    const max = Math.max(1, Math.ceil(count / 12))
-    const prev = button(foot, '‹', () => { page--; render() })
-    prev.setAttribute('aria-label', 'Previous page')
-    prev.disabled = page <= 1
-    el(foot, 'span', count + ' mods   •   ' + page + ' / ' + max)
-    const next = button(foot, '›', () => { page++; render() })
-    next.setAttribute('aria-label', 'Next page')
-    next.disabled = page >= max
+    for(const m of data)draw(m,all)
+    const max=Math.max(1,Math.ceil(count/perPage))
+    lettering(scene,totals,'Page '+page+'/'+max+' (Total '+count+')','gold')
+    prev.hidden=page<=1
+    next.hidden=page>=max
   }
-  async function render() {
-    if (!p.root.open) return
+  async function render(){
+    if(!p.root.open)return
     clearTimeout(debounce)
     pending?.abort()
-    const current = ++serial
-    tabsUI.forEach((node, i) => node.setAttribute('aria-pressed', tab === i))
-    const online = readLocal('wd.connect', false)
-    connect.textContent = online ? 'Disconnect' : 'Connect'
-    connect.disabled = state.pending
-    refresh.hidden = !tab && !online
-    p.status.textContent = state.warning || state.notice || (state.pending ? 'Checking companion…' :
-      state.detected ? state.detected.length + ' packages detected via local companion.' :
-      first ? 'Supports .geode and JSON files.' : 'Desktop mods require Geode. Web packs can run here.')
-    if (watches.size) p.status.textContent += ' • Watching ' + watches.size
-    if (!tab) {
-      const all = entries()
-      const result = [...plugins().map((x) => ({ ...x, localPack: true })), ...all]
-        .filter((m) => [m.id, m.name, creator(m)].join(' ').toLowerCase().includes(q.value.trim().toLowerCase()))
-      page = Math.min(page, Math.max(1, Math.ceil(result.length / 12)))
-      return show(result.slice((page - 1) * 12, page * 12), result.length, all)
+    const current=++serial
+    tabsUI.forEach((node,i)=>node.setAttribute('aria-pressed',tab===i))
+    clear.disabled=!q.value && filter==='all' && sort===(tab===3?'recently_published':tab?'downloads':'name')
+    hint.hidden=!!q.value
+    p.status.textContent=state.pending?state.notice:tab?'':state.notice
+    if(watches.size)p.status.textContent+=' • Watching '+watches.size
+    if(!tab){
+      const all=entries()
+      const result=[...plugins().map(x=>({...x,localPack:true})),...all]
+        .filter(m=>[m.id,m.name,creator(m)].join(' ').toLowerCase().includes(q.value.trim().toLowerCase()))
+        .map(m=>({...m,pinned:pinned.has((m.localPack?'pack:':'mod:')+m.id)}))
+        .filter(m=>filter==='all'||(filter==='enabled'&&m.localPack&&m.enabled)||(filter==='native'&&!m.localPack)||(filter==='packs'&&m.localPack)||(filter==='dll'&&m.dll)||(filter==='pinned'&&m.pinned))
+      if(sort==='recent')result.reverse()
+      result.sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(sort==='recent'?0:sort==='developer'?creator(a).localeCompare(creator(b)):a.name.localeCompare(b.name)))
+      page=Math.min(page,Math.max(1,Math.ceil(result.length/perPage)))
+      return show(result.slice((page-1)*perPage,page*perPage),result.length,all)
     }
-    const params = new URLSearchParams({ page, per_page: 12, sort: tab === 3 ? 'recently_published' : 'downloads' })
-    if (tab === 1) params.set('featured', 'true')
-    if (q.value.trim()) params.set('query', q.value.trim())
+    const params=new URLSearchParams({page,per_page:perPage,sort})
+    if(tab===1)params.set('featured','true')
+    if(filter!=='all')params.set('platforms',filter)
+    if(q.value.trim())params.set('query',q.value.trim())
     const controller = pending = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 16000)
     list.replaceChildren()
-    foot.replaceChildren()
+    prev.hidden=next.hidden=true;totals.replaceChildren()
     el(list, 'div', 'Loading Geode catalog…', 'ge-empty')
     try {
       const response = await fetch(api + '?' + params, { signal: controller.signal, credentials: 'omit' })
@@ -260,6 +375,7 @@ export function geode(scene) {
     } finally { clearTimeout(timeout) }
   }
   q.oninput = () => {
+    hint.hidden=!!q.value
     page = 1
     clearTimeout(debounce)
     debounce = setTimeout(render, tab ? 350 : 60)
@@ -273,5 +389,5 @@ export function geode(scene) {
     clearTimeout(debounce)
   }
   render()
-  if (readLocal('wd.connect', false)) detect(true)
+
 }

@@ -103,6 +103,7 @@ class LevelEditor {
     window.editorSelectedObject = -1;
     this._editorZoom = 1.0;
     this._editorPlaytestActive = false;
+    this._level?.setPlaytestHidden(false);
     this._editorPlaytestPaused = false;
     this._editorPlaytestSavedView = null;
     this._editorPlaytestPauseView = null;
@@ -595,7 +596,7 @@ class LevelEditor {
         if (!state || state.isDead) return;
         const point = {
             x: this._playerWorldX,
-            y: b(state.y)
+            y: b(state.y), held: window.kbIsDown("jump") || this.input.activePointer.isDown
         };
 
         const last = this[lastKey];
@@ -604,7 +605,12 @@ class LevelEditor {
             const dy = point.y - last.y;
             if ((dx * dx) + (dy * dy) >= 2) {
                 const gfx = this._ensureEditorPlaytestTrail();
-                gfx.lineStyle(2, color, 0.95);
+                if (WD.trailEnabled()) {
+                    gfx.lineStyle(7, 0x131124, 0.9);
+                    gfx.lineBetween(last.x, last.y, point.x, point.y);
+                    if (point.held && !last.held) gfx.fillStyle(0xffde48, 1).fillCircle(point.x, point.y, 7);
+                    gfx.lineStyle(4, point.held ? 0xffcd32 : color, 1);
+                } else gfx.lineStyle(2, color, 0.95);
                 gfx.lineBetween(last.x, last.y, point.x, point.y);
             }
         }
@@ -1097,6 +1103,7 @@ class LevelEditor {
     this._editorPlaytestPauseView = null;
 
     this._editorPlaytestActive = true;
+    this._level.setPlaytestHidden(true);
     this._editorPlaytestPaused = false;
     this._spaceWasDown = !!this.input.activePointer?.isDown;
     this._deltaBuffer = 0;
@@ -1199,6 +1206,7 @@ class LevelEditor {
     }
 
     this._editorPlaytestActive = false;
+    this._level?.setPlaytestHidden(false);
     this._editorPlaytestPaused = false;
     this._spaceWasDown = false;
     this._deltaBuffer = 0;
@@ -1545,8 +1553,8 @@ class LevelEditor {
             this._level.checkPlayerVisibilityTriggers?.(playerX);
             this._level.checkTouchPlayerVisibilityTriggers?.(playerX, this._state.y);
             if (this._isDual && !this._state2.isDead) this._level.checkTouchPlayerVisibilityTriggers?.(playerX, this._state2.y);
-            this._player?.setHidden?.(!!this._level.playerHidden);
-            if (this._isDual) this._player2?.setHidden?.(!!this._level.playerHidden);
+            this._player?.setHidden?.(!!(this._level.playerHidden||this._level._wdEffects?.hide1));
+            if (this._isDual) this._player2?.setHidden?.(!!(this._level.playerHidden||this._level._wdEffects?.hide2));
             if (this._level.checkTouchShakeTriggers) {
                 this._level.checkTouchShakeTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
@@ -2060,7 +2068,7 @@ class LevelEditor {
         const directIds=this._currentBuildCategory==="custom"? WD.customIds():this._currentBuildCategory==="results"?this._wdHits:null;
         for (const i of directIds || this._editorObjectIds) {
             if (i === 749) continue;
-            if (this._currentBuildCategory === "orbs" && i === 142) continue;
+            if (this._currentBuildCategory === "orbs" && i === 142 && !WD.showUnlisted()) continue;
             const def = getObjectFromId(i);
             const rawDef = allObjectsData[String(i)]; 
             

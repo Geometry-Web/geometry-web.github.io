@@ -1,4 +1,4 @@
-import { item } from './extensions.mjs?v=3'
+import { item } from './extensions.mjs?v=4'
 const integers = new Set(['k1', 'k6', 'k8', 'k16', 'k17', 'k23', 'k42', 'k45', 'k48', 'k50', 'k60'])
 const utf8 = new TextEncoder()
 export function codec(op, value) {
