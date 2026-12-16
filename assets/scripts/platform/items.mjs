@@ -1,5 +1,5 @@
 import { logicFields } from './logic.mjs'
-import { item, plugin } from './extensions.mjs?v=4'
+import { item, plugin } from './extensions.mjs?v=5'
 import { sheet, row, el, input, button, choose, download, readLocal, storeLocal } from './controls.mjs?v=3'
 export const plugins = () => readLocal('wd.plugins')
 export const enabled = () => plugins().filter((p) => p.enabled)
@@ -363,6 +363,6 @@ const triggerFields = {
   901: {28:'Move X',29:'Move Y',30:'Easing'}, 1007:{35:'Opacity'},1049:{56:'Activate group'},
   1268:{63:'Delay'}, 1346:{68:'Degrees',71:'Center group'}, 1347:{71:'Follow group',72:'X modifier',73:'Y modifier'},
   1913:{371:'Zoom'},1914:{110:'Exit static',71:'Camera group',101:'Axis'},1916:{28:'Offset X',29:'Offset Y',101:'Axis'},
-  1935:{120:'Time multiplier'},2015:{68:'Rotation in degrees'},2919:{176:'Grayscale'},2920:{176:'Sepia'},
+  1935:{120:'Time multiplier'},2015:{68:'Rotation in degrees'},2904:{196:'First shader layer',197:'Last shader layer'},2919:{176:'Grayscale'},2920:{176:'Sepia'},
   2921:{176:'Invert'},2922:{176:'Hue in degrees'},3029:{533:'Background'},3030:{534:'Ground'},
 }

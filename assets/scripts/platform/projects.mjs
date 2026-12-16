@@ -1,6 +1,6 @@
 import { el, row, input, button, choose, download, sheet, run, readLocal, storeLocal } from './controls.mjs?v=3'
-import { codec, read, raw, write } from './format.mjs?v=4'
-import { installed, prepareItems, definition } from './items.mjs?v=4'
+import { codec, read, raw, write } from './format.mjs?v=5'
+import { installed, prepareItems, definition } from './items.mjs?v=5'
 const encoder = new TextEncoder()
 const levels = () => readLocal('created_levels')
 let database
@@ -144,7 +144,7 @@ function preview(p, l) {
 const supported = new Set([
   29, 30, 31, 34, 901, 1007, 1346, 1006, 1268, 1616, 1814, 1347, 1816, 1815, 1049, 1520, 1612, 1613, 1585,
   1812, 1595, 1817, 1611, 1811, 1935, 1913,
-  1914, 1916, 2015, 2919, 2920, 2921, 2922, 3029, 3030, 3600,
+  1914, 1916, 2015, 2904, 2919, 2920, 2921, 2922, 3029, 3030, 3600,
 ])
 export async function importFile(scene, f, original) {
   if (f.size > 33554432) throw Error('File exceeds 32 MiB.')

@@ -74,9 +74,6 @@
 }
 .gj-sheet .wd-collection { padding: 8px 10px; background: #3b1c2260; border-radius: 8px }
 .gj-sheet .wd-collection b { flex: 1; min-width: 8em; color: #ffe584 }
-.gj-sheet .wd-route { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 9px }
-.gj-sheet .wd-route button { white-space: pre-line; font-size: .9em }
-.gj-sheet .wd-route button.finished { --green: #36eaff }
 .gj-sheet audio { margin-top: 12px; max-width: 100% }
 .gj-sheet .milestone {
   display: grid;
@@ -239,3 +236,21 @@
   max-width: 100%;
   object-fit: contain;
 }
+
+.gj-sheet .wd-path img { width: 35px; height: 35px; object-fit: contain }
+.gj-sheet .wd-path progress { flex: 1; min-width: 65px; width: 100px }
+.gj-sheet.wd-treasure { background: linear-gradient(#602079,#2b1142); }
+.wd-chests { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; padding:6px }
+.wd-chests small { display:block; color:white }
+.wd-chests button:disabled { filter:grayscale(1); opacity:.65 }
+.gj-sheet.wd-tower { background: linear-gradient(#553486,#221735); width:min(680px,94vw) }
+.wd-floors { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; padding:8px }
+.wd-floors button { min-height:clamp(64px,15vh,112px); white-space:normal }
+.wd-floors small { display:block; color:#fff; margin-top:6px }
+.wd-tower-controls:not([hidden]) { position:fixed; z-index:15; display:flex; left:4vw; bottom:5vh; gap:2vw; touch-action:none }
+.wd-tower-controls button { touch-action:none; background:#0007; color:#fff; font-size:clamp(24px,6vmin,54px); width:clamp(56px,14vmin,120px); aspect-ratio:1; border:3px solid #fffb; border-radius:20%; user-select:none }
+.wd-tower-controls button:active { background:#37bde3bd }
+.wd-chests img, .wd-floors img { display:block; margin:auto; height:clamp(30px,6vmin,62px); width:auto; max-width:100%; object-fit:contain }
+.wd-chests button { min-width:0; white-space:normal; line-height:1.2 }
+.gj-sheet.wd-treasure { width:min(740px,94vw) }
+.gj-sheet.wd-treasure .wd-chests button { background:linear-gradient(#723bb5 0%,#4e2183 50%,#3c1767 51%,#270d4b); border-color:#c09bff; color:#ffd556 }

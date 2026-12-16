@@ -4284,6 +4284,7 @@ window.LevelObject = class LevelObject {
     }
 
     this._timeWarpTriggers.sort((a, b) => a.x - b.x);
+    this._spawnTriggers.sort((a, b) => a.x - b.x);
     this._colorTriggers.sort((a, b) => a.x - b.x);
     this._enterEffectTriggers.sort((a, b) => a.x - b.x);
     this._moveTriggers.sort((a, b) => a.x - b.x);

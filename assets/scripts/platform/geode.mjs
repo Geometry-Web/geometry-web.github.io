@@ -1,11 +1,11 @@
-import { converter } from './converter.mjs'
-import { checks, target } from './extensions.mjs?v=4'
-import { plugins, install, setPack } from './items.mjs?v=4'
+import { converter } from './converter.mjs?v=5'
+import { checks, targets } from './extensions.mjs?v=5'
+import { plugins, install, setPack } from './items.mjs?v=5'
 import { sheet, row, el, input, button, download, readLocal, storeLocal, run } from './controls.mjs?v=3'
-import { manager, state, entries, logos, watches, stopWatch, loadFiles, pickWatch, watchMod, canWatch, poll, forget } from './mod-loader.mjs?v=4'
+import { manager, state, entries, logos, watches, stopWatch, loadFiles, pickWatch, watchMod, canWatch, poll, forget } from './mod-loader.mjs?v=5'
 import { art, lettering } from './geode-art.mjs'
-import { webAdapter,ports } from './web-adapters.mjs'
-export { adapter } from './mod-loader.mjs?v=4'
+import { webAdapter,ports } from './web-adapters.mjs?v=5'
+export { adapter } from './mod-loader.mjs?v=5'
 
 function settings(box, m) {
   const fields = []
@@ -287,7 +287,7 @@ export function geode(scene) {
       }
       const win=m.gd?.win||(typeof m.gd==='string'?m.gd:'unspecified')
       if(m.dll)el(info,'p',m.dll.name+' • '+m.dll.arch+' • '+Math.ceil(m.dll.bytes/1024)+' KiB')
-      el(info,'p','Windows GD '+win+' • Geode '+(m.geode||'unspecified')+'\nNative code requires desktop Geode. Browser target '+target+'.')
+      el(info,'p','Windows GD '+win+' • Geode '+(m.geode||'unspecified')+'\nNative code requires desktop Geode. Browser targets '+targets.join(' and ')+'.')
       if(issues.length)el(info,'p',issues.join('\n'),'warn')
       if(m.remote){
         if(builtin){

@@ -1,8 +1,8 @@
-import { webAdapter } from './web-adapters.mjs'
-import { checks } from './extensions.mjs?v=4'
-import { install, plugins } from './items.mjs?v=4'
+import { webAdapter } from './web-adapters.mjs?v=5'
+import { checks } from './extensions.mjs?v=5'
+import { install, plugins } from './items.mjs?v=5'
 import { readLocal, storeLocal } from './controls.mjs?v=3'
-import { readMod, groupFiles, snapshot, sources } from './local-mods.mjs'
+import { readMod, groupFiles, snapshot, sources } from './local-mods.mjs?v=5'
 
 export const manager = new EventTarget()
 export const watches = new Map()

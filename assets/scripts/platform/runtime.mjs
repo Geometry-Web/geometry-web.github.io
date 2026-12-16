@@ -1,4 +1,4 @@
-import { codec } from './format.mjs?v=4'
+import { codec } from './format.mjs?v=5'
 import { sheet, el, input, button, readLocal, storeLocal, row } from './controls.mjs?v=3'
 import { status, profile, publicData } from './levels.mjs?v=3'
 

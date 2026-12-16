@@ -1,7 +1,7 @@
 import {logic,logicFields,ease,stepLogic} from './logic.mjs'
 export {groupScale} from './logic.mjs'
 // Whole-scene effects share the existing positional, touch and spawn scheduler.
-export const extraTriggers = new Set([...Object.keys(logicFields).map(Number),1914, 1916, 2015, 2919, 2920, 2921, 2922, 3029, 3030, 3600])
+export const extraTriggers = new Set([...Object.keys(logicFields).map(Number),1914, 1916, 2015, 2904, 2919, 2920, 2921, 2922, 3022, 3029, 3030, 3600])
 const filters = { 2919: 'grayscale', 2920: 'sepia', 2921: 'invert', 2922: 'hue-rotate' }
 const clamp = (v, min, max) => Math.min(max, Math.max(min, Number(v) || 0))
 
@@ -43,8 +43,24 @@ export function runEffect(level, trigger) {
     if (+raw[101] !== 1) move('y', clamp(raw[29], -500, 500) * -2)
   } else if (id === 2015) {
     move('angle', (+raw[452] ? state.values.angle || 0 : 0) + clamp(raw[68], -3600, 3600))
+  } else if (id === 2904) {
+    // Canvas CSS can only address the whole frame. A restricted shader pass
+    // must never recolor unrelated layers, the player, or the interface.
+    const first=Number(raw[196]), last=Number(raw[197])
+    state.restrictedShader = (first>0 && first<=15) || (last>=0 && last<15)
   } else if (filters[id]) {
     move(filters[id], id === 2922 ? clamp(raw[176], -3600, 3600) : clamp(raw[176], 0, 1))
+  } else if (id === 3022 && scene._tower) {
+    const group=Number(raw[51])
+    if(group && level._groupSprites?.[group]?.length) {
+      const {cx,cy}=level._getGroupCenter(group)
+      scene._playerWorldX=cx
+      scene._state.y=scene._state.lastY=b(cy)
+      scene._state.yVelocity=0
+      scene._player._lastCollisionWorldX=null
+      scene._player._lastCollisionWorldY=null
+      scene._cameraY=Math.max(0,scene._state.y-220)
+    }
   } else if (id === 3029) {
     const bg = 'game_bg_' + getBackgroundTextureIndex(raw[533])
     if (scene.textures.exists(bg)) {
@@ -59,6 +75,7 @@ export function runEffect(level, trigger) {
       level.applyGroundTexture()
     }
   } else if ((id === 1931 || id === 3600) && trigger.x > 0) {
+    if(scene._tower) { scene._tower.finish=true; return }
     state.end ??= level.endXPos
     level.endXPos = Math.min(level.endXPos, Math.max(trigger.x, scene._playerWorldX))
   } else if (logicFields[id]) logic(level,trigger,state)
@@ -75,7 +92,14 @@ export function stepEffects(level, dt, dirty = false) {
   // moves after the camera has finished interpolating.
   for (const name of ['staticX','staticY']) if(state[name]) {
     const {cx,cy}=level._getGroupCenter(state[name])
-    const v=name==='staticX'?cx-scene._cameraX-screenWidth/2:cy+scene._cameraY-screenHeight/2
+    let v=name==='staticX'?cx-scene._cameraX-screenWidth/2:cy+scene._cameraY-screenHeight/2
+    if(scene._tower) {
+      const vertical=name==='staticY'
+      const mid=vertical?screenHeight/2:screenWidth/2
+      const player=vertical?b(scene._state.y)+scene._cameraY:scene._playerWorldX-scene._cameraX
+      const inset=mid*.60/scene.cameras.main.zoom
+      v=clamp(v, player-mid-inset, player-mid+inset)
+    }
     if(state.transitions[name])state.transitions[name].value=v
     else values[name]=v
     dirty=true
@@ -91,7 +115,7 @@ export function stepEffects(level, dt, dirty = false) {
   if (!dirty) return
   scene.cameras.main.setAngle(values.angle || 0).setScroll(
     (values.x || 0) + (values.staticX || 0), (values.y || 0) + (values.staticY || 0))
-  const style = Object.values(filters).filter((name) => values[name])
+  const style = state.restrictedShader ? '' : Object.values(filters).filter((name) => values[name])
     .map((name) => name + '(' + values[name] + (name === 'hue-rotate' ? 'deg)' : ')')).join(' ')
   if (scene.game.canvas.style.filter !== style) scene.game.canvas.style.filter = style
 }

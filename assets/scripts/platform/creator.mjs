@@ -1,6 +1,6 @@
 import { publicData } from './levels.mjs?v=3'
 import { el, row, input, button, sheet, readLocal, storeLocal } from './controls.mjs?v=3'
-import { totals } from './progress.mjs'
+import { totals } from './progress.mjs?v=5'
 
 const routes = {
   highscore: ['Scores','getGJScores20'],
@@ -91,26 +91,6 @@ function browse(scene, kind, initial = 0, filter = '') {
   }
   load()
 }
-const main = () => window.allLevels.filter((level) => /^level_([1-9]|1\d|2[0-2])$/.test(level[2]))
-function select(scene, panel, level) {
-  panel.close()
-  scene._closeCreatorMenu(true)
-  scene._creatorMenuOpen = false
-  window.currentlevel = [...level]
-  scene._openLevelSelect()
-}
-
-function levelMap(scene) {
-  const p = sheet(scene, 'The Map')
-  el(p.inner, 'p', 'Main levels • Normal mode best on this device')
-  const grid = el(p.inner, 'div', null, 'wd-route')
-  main().forEach((lvl, index) => {
-    const record = Math.floor(Number(localStorage.getItem('bestPercent_' + lvl[2])) || 0)
-    const b = button(grid, (index+1) + '. ' + lvl[1] + '\n' + record + '%', () => select(scene, p, lvl))
-    b.classList.toggle('finished', record >= 100)
-  })
-}
-
 function quests(scene) {
   const p = sheet(scene, 'Quests')
   const today = new Date().toISOString().slice(0,10)
@@ -139,14 +119,19 @@ function quests(scene) {
 }
 const names = ['Fire','Ice','Poison','Shadow','Lava','Earth','Blood','Metal','Light','Soul']
 function paths(scene) {
+  advancePath()
   const p = sheet(scene, 'Paths')
   const score = totals()
   const record = readLocal('wd.paths', { earned: {} })
   el(p.inner,'p','Choose one path. Each new star or moon advances your active path on this device.')
-  names.forEach((name) => {
+  names.forEach((name,index) => {
     const r = row(p.inner)
     const points = record.earned[name] || 0
-    el(r,'b',name)
+    r.classList.add('wd-path')
+    const symbol=el(r,'img')
+    symbol.src=scene.textures.getBase64('GJ_GameSheet03','pathIcon_'+String(index+1).padStart(2,'0')+'_001.png')
+    symbol.alt=''
+    el(r,'b',name+' • Rank '+Math.floor(points/100))
     const bar = el(r, 'progress')
     bar.max = 1000
     bar.value = points
@@ -159,7 +144,7 @@ function paths(scene) {
       record.base = score.stars + score.moons
       storeLocal('wd.paths',record)
       paths(scene)
-    })
+    }).setAttribute('aria-label','Activate '+name)
   })
 }
 export function advancePath() {
@@ -173,45 +158,7 @@ export function advancePath() {
   storeLocal('wd.paths',record)
 }
 
-function versus(scene) {
-  const p = sheet(scene, 'Versus')
-  el(p.inner, 'p', 'Local two-player challenge • Take turns on one device. Each player gets one normal-mode attempt. Return here after each turn.')
-  const match = readLocal('wd.versus', null)
-  if (!match) {
-    const names = [1,2].map((i) => input(p.inner, 'Player ' + i, 'Player ' + i))
-    const levels = main()
-    const choice = el(p.inner, 'select')
-    choice.setAttribute('aria-label','Level')
-    for (const lvl of levels) el(choice, 'option', lvl[1]).value = lvl[2]
-    button(p.inner, 'Start challenge', () => {
-      const players = names.map((n) => n.value.trim().slice(0,20))
-      if (!players.every(Boolean) || players[0] === players[1]) throw Error('Enter two different player names.')
-      storeLocal('wd.versus', { players, level: choice.value, results: [] })
-      versus(scene)
-    })
-    return
-  }
-  const lvl = main().find((l) => l[2] === match.level)
-  el(p.inner, 'h3', lvl[1])
-  match.players.forEach((name, i) => el(p.inner,'p', name + ' • ' + (match.results[i] == null ? 'Waiting' : match.results[i] + '%')))
-  if (match.results.length === 2) {
-    const [a,b] = match.results
-    el(p.inner, 'h3', a === b ? 'Draw' : match.players[+(a<b)] + ' wins')
-  } else button(p.inner, 'Play as ' + match.players[match.results.length], () => {
-    match.armed = true
-    storeLocal('wd.versus',match)
-    select(scene, p, lvl)
-  })
-  button(p.footer,'End challenge', () => { localStorage.removeItem('wd.versus'); versus(scene) })
-}
-export function scoreTurn(id, percent) {
-  const match = readLocal('wd.versus', null)
-  if (!match?.armed || match.level !== id || match.results.length >= 2) return
-  match.results.push(percent)
-  match.armed = false
-  storeLocal('wd.versus', match)
-}
 export function creatorFeature(scene, kind) {
   if (routes[kind]) return browse(scene, kind)
-  return { map: levelMap, challenge: quests, versus, paths }[kind](scene)
+  return { challenge: quests, paths }[kind](scene)
 }

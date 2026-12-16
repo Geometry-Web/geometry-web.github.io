@@ -67,6 +67,23 @@ test('Integrated Phaser workflows', async () => {
       },
     )
     await snap('home')
+    await p.evaluate(()=>_gameScene._openCreatorMenu())
+    await p.waitForTimeout(600)
+    assert.equal(await p.evaluate(()=>_gameScene._creatorOverlayObjects.some(o=>['wd-versus','wd-map'].includes(o.name))),false)
+    await tap('Vault of Secrets')
+    await p.getByText(/Collect 50 diamonds/).waitFor()
+    await click('Close')
+    await tap('Treasure Room')
+    await p.getByText(/Earn five Demon Keys/).waitFor()
+    await click('Close')
+    await tap('paths')
+    await click('Activate Ice')
+    assert.equal(await p.evaluate(()=>JSON.parse(localStorage['wd.paths']).active),'Ice')
+    await click('Close')
+    await tap('challenge')
+    await p.getByText(/Local daily quests/).waitFor()
+    await click('Close')
+    await p.evaluate(()=>{_gameScene._closeCreatorMenu(true);_gameScene._creatorMenuOpen=false})
     await tap('Profile')
     await p.getByLabel('Menu name').fill('TestPlayer')
     await click('Save name')
@@ -135,7 +152,7 @@ test('Integrated Phaser workflows', async () => {
     await click('Uninstall')
     p.once('dialog', (dialog) => dialog.accept())
     await p.evaluate(async () => {
-      const { loadFile } = await import('/assets/scripts/platform/mod-loader.mjs?v=4')
+      const { loadFile } = await import('/assets/scripts/platform/mod-loader.mjs?v=5')
       const handle = await (await navigator.storage.getDirectory()).getFileHandle('test.json', {create:true})
       const pack = { ...(await (await fetch('assets/scripts/platform/example.json')).json()), menu: { background: '#1455fa' } }
       pack.permissions.push('menu')
@@ -483,6 +500,38 @@ test('Integrated Phaser workflows', async () => {
       ]
     })
     assert.deepEqual(roundTrip, [1, 'Renamed', 'Saved via API', true, 'Local'])
+    if (process.env.TOWER_TEST) {
+      for(const name of ['The Tower','The Sewers','The Cellar','The Secret Hollow']) {
+        await p.reload({waitUntil:'domcontentloaded'})
+        await p.waitForFunction(()=>window._gameScene?._menuActive && window.WD,null,{timeout:30000})
+        await p.waitForTimeout(550)
+        await p.evaluate(()=>{
+          window.currentlevel=window.allLevels[21]
+          _gameScene._openLevelSelect()
+          window.rightbuttoncallback()
+        })
+        await p.waitForTimeout(800)
+        await tap('Tower')
+        await click(name)
+        await p.waitForFunction(()=>window._gameScene?._tower&&!_gameScene._menuActive&&!_gameScene._slideIn&&_gameScene._state.onGround,null,{timeout:30000})
+        const [x,y] = await p.evaluate(()=>[_gameScene._playerWorldX,_gameScene._state.y])
+        await p.keyboard.down('ArrowRight')
+        await p.waitForFunction(start=>_gameScene._playerWorldX > start + 12,x)
+        await p.keyboard.up('ArrowRight')
+        await p.keyboard.down('Space')
+        await p.waitForFunction(start=>_gameScene._state.y > start + 15,y)
+        await p.keyboard.up('Space')
+        await p.keyboard.down('ArrowLeft')
+        await p.waitForFunction(()=>_gameScene._tower.speed < 0)
+        await p.keyboard.up('ArrowLeft')
+        await p.keyboard.press('Escape')
+        await p.waitForFunction(()=>_gameScene._paused)
+        await p.waitForTimeout(500)
+        await p.keyboard.press('Escape')
+        await p.waitForFunction(()=>_gameScene._levelSelectIsTowerPage && !document.querySelector('.wd-tower-controls'))
+        console.log(name,'loaded, moved, jumped, turned and returned')
+      }
+    }
     assert.deepEqual(errors, [])
   } finally {
     await snap('end').catch(() => {})

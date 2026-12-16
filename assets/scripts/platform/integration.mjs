@@ -1,22 +1,24 @@
-import { loadFiles } from './mod-loader.mjs?v=4'
-import { convertMod } from './converter.mjs'
-import { showUnlisted,trailEnabled,rainbow } from './web-adapters.mjs'
-import { description } from './format.mjs?v=4'
+import * as tower from './tower.mjs'
+import { creatorDoors } from './rewards.mjs'
+import { loadFiles } from './mod-loader.mjs?v=5'
+import { convertMod } from './converter.mjs?v=5'
+import { showUnlisted,trailEnabled,rainbow } from './web-adapters.mjs?v=5'
+import { description } from './format.mjs?v=5'
 import { gameButton, run, isOpen, problem } from './controls.mjs?v=3'
-import * as projects from './projects.mjs?v=4'
-import * as items from './items.mjs?v=4'
-import { adapter, geode } from './geode.mjs?v=4'
+import * as projects from './projects.mjs?v=5'
+import * as items from './items.mjs?v=5'
+import { adapter, geode } from './geode.mjs?v=5'
 import * as assets from './assets.mjs'
-import * as effects from './effects.mjs?v=4'
-import * as creator from './creator.mjs?v=4'
+import * as effects from './effects.mjs?v=5'
+import * as creator from './creator.mjs?v=5'
 import { music, songInfo, saveSong } from './music.mjs?v=4'
-import * as progress from './progress.mjs'
-import * as runtime from './runtime.mjs?v=4'
+import * as progress from './progress.mjs?v=5'
+import * as runtime from './runtime.mjs?v=5'
 import * as services from './levels.mjs?v=3'
-import { createHome } from './home.mjs?v=4'
+import { createHome } from './home.mjs?v=5'
 
 window.WD = Object.freeze({
-  createHome, showUnlisted, trailEnabled, rainbow,
+  ...tower, creatorDoors, createHome, showUnlisted, trailEnabled, rainbow,
   description,
   ...runtime,
   music,

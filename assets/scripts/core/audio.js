@@ -128,7 +128,8 @@ class AudioManager {
     this._pendingMusicFadeDuration = fadeDuration;
 
     const playAfterLoad = () => {
-      const shouldPlay = this._pendingMusicLoadKey === songKey && window.currentlevel?.[0] === songKey;
+      if (this._pendingMusicLoadKey !== songKey) return;
+      const shouldPlay = window.currentlevel?.[0] === songKey;
       const nextOffset = this._pendingMusicLoadOffset;
       const nextFadeDuration = this._pendingMusicFadeDuration;
 
@@ -249,7 +250,29 @@ class AudioManager {
 
     return true;
   }
+  syncGameplay(seconds) {
+    // Advance once per simulated frame, before time warp changes movement.
+    // Keep load delays and a suspended AudioContext out of the song clock.
+    if (!Number.isFinite(seconds) || seconds <= 0 || this._shouldUsePracticeSong()) return;
+    if (this._pendingMusicLoadKey) this._pendingMusicLoadOffset += seconds;
+    if (this._pendingOnlineSongLoadKey) this._pendingOnlineSongLoadOffset += seconds;
+    const track = this._music;
+    if (!track?.isPlaying || track.key !== window.currentlevel?.[0] || this._songClock == null) return;
+    this._songClock += seconds;
+    this._syncDelay -= seconds;
+    if (this._syncDelay > 0) return;
+    this._syncDelay = 0.4;
+    const length = track.duration;
+    if (!(length > 0) || !Number.isFinite(track.seek)) return;
+    const target = track.loop ? this._songClock % length : this._songClock;
+    if (target < 0 || target >= length - .02) return;
+    const diff = Math.abs(track.seek-target);
+    const drift = track.loop ? Math.min(diff, length-diff) : diff;
+    if (drift > .12) track.seek = target;
+  }
   startMusic(StartPosOffset = 0) {
+    this._songClock = Math.max(0,this._getLevelSongStartOffset() + StartPosOffset);
+    this._syncDelay = .4;
     let savedPosition = 0;
     let savedKey = null;
     if (this._music && this._music.isPlaying) {
@@ -301,8 +324,7 @@ class AudioManager {
       volume: this._effectiveVolume()
     });
     this._music.play();
-    const startOffset = this._getLevelSongStartOffset();
-    this._music.seek = startOffset + StartPosOffset;
+    this._music.seek = Math.min(this._songClock, Math.max(0,this._music.duration-.01));
     this._setupAnalyser();
     this._musicPlaying = true;
   }
@@ -324,7 +346,7 @@ class AudioManager {
     const source = ctx.createBufferSource();
     source.buffer = audioBuffer;
     source.loop = true;
-    const currentSpeed = window.speedHack ? Math.sqrt(window.speedHack) : 1;
+    let currentSpeed = window.speedHack || 1;
     if (source && source.playbackRate) {
     source.playbackRate.setValueAtTime(currentSpeed, ctx.currentTime);
     }
@@ -341,7 +363,24 @@ class AudioManager {
       try { src.stop();       } catch(e) {}
       try { src.disconnect(); } catch(e) {}
     };
+    const position = () => (_pauseOffset + (_isPlaying ? (ctx.currentTime - _startedAt)*currentSpeed : 0)) % audioBuffer.duration;
     const musicObj = {
+      get seek() { return position(); },
+      set seek(seconds) {
+        const active = _isPlaying;
+        if (active) musicObj.pause();
+        _pauseOffset = Math.max(0,seconds) % audioBuffer.duration;
+        if (active) musicObj.resume();
+      },
+      setRate(rate) {
+        if (rate === currentSpeed) return;
+        _pauseOffset = position();
+        _startedAt = ctx.currentTime;
+        currentSpeed = rate;
+        self._onlineSource?.playbackRate.setValueAtTime(rate,ctx.currentTime);
+      },
+      duration: audioBuffer.duration,
+      loop: true,
       get isPlaying() { return _isPlaying; },
       get isPaused()  { return _isPaused;  },
       key: window.currentlevel?.[0] || window._onlineSongKey || "online",
@@ -356,7 +395,7 @@ class AudioManager {
       destroy: () => { musicObj.stop(); },
       pause: () => {
         if (!_isPlaying || _isPaused) return;
-        _pauseOffset = (ctx.currentTime - _startedAt + _pauseOffset) % audioBuffer.duration;
+        _pauseOffset = position();
         _stopSource(self._onlineSource);
         self._onlineSource = null;
         _isPlaying = false;
@@ -367,6 +406,7 @@ class AudioManager {
         const newSrc = ctx.createBufferSource();
         newSrc.buffer = audioBuffer;
         newSrc.loop = true;
+        newSrc.playbackRate.setValueAtTime(currentSpeed, ctx.currentTime);
         newSrc.connect(gainNode);
         newSrc.start(0, _pauseOffset);
         self._onlineSource = newSrc;
@@ -382,6 +422,7 @@ class AudioManager {
     this._music = musicObj;
   }
   startMenuMusic() {
+    this._songClock = null;
     if (this._music) {
       this._music.stop();
       this._music.destroy();
@@ -395,6 +436,8 @@ class AudioManager {
     this._musicPlaying = true;
   }
   stopMusic() {
+    this._songClock = null;
+    this._pendingMusicLoadKey = this._pendingOnlineSongLoadKey = null;
     if (this._music) {
       this._music.stop();
     }
@@ -430,6 +473,7 @@ class AudioManager {
     this.setUserMusicVolume(newVolume / 0.8);
   }
   fadeInMusic(durationMillis = 1000) {
+    this._songClock = null;
     if (this._music) {
       this._music.stop();
       this._music.destroy();
@@ -511,12 +555,14 @@ class AudioManager {
       const rawSfxVolume = Number(this._scene?._sfxVolume ?? localStorage.getItem("userSfxVol") ?? 1);
       const baseVolume = Number.isFinite(rawBaseVolume) ? rawBaseVolume : 1;
       const sfxVolume = Number.isFinite(rawSfxVolume) ? rawSfxVolume : 1;
+      soundObject.once("complete", () => soundObject.destroy());
       soundObject.play({
         volume: Math.max(0, baseVolume * sfxVolume)
       });
     }
   }
   _setupAnalyser() {
+    if (this._analyser) return;
     const audioContext = this._scene.sound.context;
     if (audioContext) {
       this._analyser = audioContext.createAnalyser();

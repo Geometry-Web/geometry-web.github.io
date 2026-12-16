@@ -8,6 +8,11 @@ test('Compatibility targets, optional dependencies and version checks', () => {
     dependencies: { lib: '>=v1.1.0', optional: { importance: 'suggested' } },
   }
   assert.deepEqual(checks(m, []), ['Missing lib'])
+  assert.deepEqual(checks({ ...m, gd: { win: '2.2091' } }, []), ['Missing lib'])
+  assert.deepEqual(checks({ gd: '2.2091' }, []), [])
+  assert.deepEqual(checks({ gd: '*' }, []), [])
+  assert.match(checks({ gd: '2.20912' }, [])[0], /Declared for GD/)
+  assert.deepEqual(checks({ gd: { mac:'2.2091' } }, []), ['Platform not listed'])
   assert.deepEqual(checks(m, [{ id: 'lib', version: 'v1.10.0' }]), [])
   assert.equal(checks(m, [{ id: 'lib', version: 'v1.0.0' }], 'mac').length, 2)
 })
@@ -24,6 +29,8 @@ test('Declarative extensions enforce permissions and item IDs', () => {
     items: [{ id: 'demo:tile', name: 'Tile' }],
   }
   assert.throws(() => plugin(p))
+  assert.equal(plugin({ ...p, permissions: ['items'], gd: '2.2091' }).gd, '2.2091')
+  assert.throws(() => plugin({ ...p, permissions: ['items'], gd: '2.208' }), /Incompatible/)
   assert.equal(plugin({ ...p, permissions: ['items'] }).items[0].category, 'Custom')
   assert.throws(() => plugin({ ...p, permissions: ['network'] }))
   assert.throws(() => item({ name: 'x', id: 'a:b', texture: 'https://example.org/x.png' }))

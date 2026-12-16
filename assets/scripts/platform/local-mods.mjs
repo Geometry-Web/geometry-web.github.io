@@ -1,6 +1,6 @@
 import { webResource } from './dll-resources.mjs'
-import { mod } from './extensions.mjs?v=4'
-import { codec } from './format.mjs?v=4'
+import { mod } from './extensions.mjs?v=5'
+import { codec } from './format.mjs?v=5'
 
 // Read only the Windows file header. The native code never leaves the file.
 export async function inspectDLL(file) {

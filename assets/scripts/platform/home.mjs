@@ -1,7 +1,7 @@
 import { button, el, isOpen, readLocal, row, sheet } from './controls.mjs?v=3'
-import { account, displayName } from './runtime.mjs?v=4'
-import { geode } from './geode.mjs?v=4'
-import { enabled } from './items.mjs?v=4'
+import { account, displayName } from './runtime.mjs?v=5'
+import { geode } from './geode.mjs?v=5'
+import { enabled } from './items.mjs?v=5'
 
 function exitMenu(scene, repo) {
   const panel = sheet(scene, 'Exit game?')

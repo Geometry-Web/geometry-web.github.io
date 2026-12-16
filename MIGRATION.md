@@ -11,7 +11,11 @@ Open [Geometry Web](https://geometry-web.github.io/) in a modern browser. The ga
 | Editor | Use Find to filter by object or category, then select a result in the build grid. The Items tab appears for custom definitions. Select in Edit mode and open Fields to inspect properties and edit supported fields. Save and Play reloads trigger changes. Pause → Export saves first. |
 | Search | Enter a name or level ID. Use filters and page arrows, or open Featured. Click a creator with a public account ID to refresh their profile. My Levels searches local collections. |
 | Settings → Account | View the local player and look up public GD statistics by account ID. Pin a profile to refresh public data on opening Account. Clear saved ID removes the bookmark. |
-| Creator | Scores, Gauntlets, Lists and Map Packs request public game data. Versus is a two-player game on one device. The Map, Quests, Paths and garage rewards use local progress. Quests refresh at midnight UTC. |
+| Play → The Tower | Move one card past Dash or one card left from Stereo Madness. Choose any of the four supplied platformer levels. Use A/D, the arrow keys or the on-screen arrows. Jump with the normal jump control. Choose Tower music loads audio for this browser session. |
+| Creator → Paths | Activate a path. Each 100 newly earned stars and moons adds a rank up to 10. This browser tracks progress independently of a desktop account. |
+| Creator → Vault of Secrets | The lock in the upper right opens at 50 diamonds. |
+| Creator → Treasure Room | Each 500 mana orbs earned from completed levels adds one Demon Key. The door opens after five keys earned. Entry is free. This build supports a subset of one-key chests with the rewards shown before opening. |
+| Creator | Scores, Gauntlets, Lists and Map Packs request public game data. Quests, Paths and garage rewards use local progress. Quests refresh at midnight UTC. |
 | Music | Use the music button on the main menu or pause the editor. Enter a game-approved Newgrounds song ID, choose Look up and Download. Preview saved songs here, or select Use song from the editor. |
 | Geode | Browse Installed, Featured, Download and Recent. Drop a package or choose Custom load. Hotload watches a compatible web pack for the current session. Native downloads require desktop Geode. See [examples](SDK.md#custom-load-and-hotloading). |
 | Settings → Graphics | Super Unload releases unused art and audio after a level. Free memory also clears cached responses from the menu. Toggle particles and the monitor. It samples Phaser FPS, frame time, page loading time, the last GD request, texture count and JS heap when available. |
@@ -33,7 +37,7 @@ The reader checks content before choosing a decoder. It accepts a single GD XML 
 
 Limits are 32 MiB per file or inflated layer, 300,000 records and 1 MiB per record. ZIP/GMD2, binary plists, save databases, ambiguous dictionaries and unsupported project schemas are rejected. Decoding, validation, spatial sorting and compression use workers. The editor builds large levels over multiple frames. XML parsing, texture creation, previews and individual edits still use the main thread. Device memory and browser storage quotas matter.
 
-The compatibility target uses game family 22 and binary 51. A game family alone cannot identify a patch release. The existing Phaser runtime handles its supported objects and triggers, including zoom, time warp and [additional trigger handlers](SDK.md#register-an-item). Zoom uses linear interpolation between 0.25× and 4×. Preserving a property is separate from playing its effect. Unknown objects, shaders, camera effects, platformer behavior and physics may differ from desktop GD. A browser round trip cannot confirm desktop acceptance.
+Browser mod manifests accept GD 2.209, 2.2091 and the wildcard. This does not establish native binary compatibility. The level compatibility target uses game family 22 and binary 51. A game family alone cannot identify a patch release. The existing Phaser runtime handles its supported objects and triggers, including zoom, time warp and [additional trigger handlers](SDK.md#register-an-item). Zoom supports easing between 0.25× and 4×. Layer-restricted shader passes are skipped where only a full-frame filter is available. Preserving a property is separate from playing its effect. Unknown objects, shaders, camera effects, platformer behavior and physics may differ from desktop GD. A browser round trip cannot confirm desktop acceptance.
 
 ### Public services and accounts
 
@@ -47,6 +51,7 @@ The file and protocol mappings use community documentation for [client level key
 
 Run `npm test` with Microsoft Edge installed or point `CHROME_PATH` at a Chromium executable. The default suite runs browser, module and Phaser workflow tests. Set optional environment variables before launching the suite.
 
+- Set `TOWER_TEST=1` to exercise movement and returning to the selector in all four Tower levels.
 - `GMD_SAMPLE` holds semicolon-separated paths to real samples. `MOD_SAMPLE` points to a mod.json for the archive test.
 - `LIVE_GD=1` adds public service assertions. Network failures can fail this test.
 - `STRESS=1` checks the browser timer and samples JS heap during 30 repeated decodes. `EDITOR_SAMPLE=assets/levels/56199846.txt` measures time and timer ticks while opening a large level. `WD_PREVIEW=1` saves snapshots in the system temporary folder.

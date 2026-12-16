@@ -6153,6 +6153,17 @@ if (this.p.isFlying || this.p.isUfo) {
               this.killPlayer();
               return;
           }
+          if (this._scene._tower && !this.p.isWave && !window.noClip &&
+              playersY - _solidSize < bottom - 1 && playersY + _solidSize > top + 1 &&
+              playersLastY - _solidSize < bottom - .1 && playersLastY + _solidSize > top + .1) {
+            const fromLeft = previousWorldX + _solidSize <= left + 1 && pieceWidth + _solidSize > left;
+            const fromRight = previousWorldX - _solidSize >= right - 1 && pieceWidth - _solidSize < right;
+            if (fromLeft || fromRight) {
+              this._scene._playerWorldX = fromLeft ? left - _solidSize : right + _solidSize;
+              this._scene._tower.speed = 0;
+              continue;
+            }
+          }
           const _dashPress = _stepDashPress;
           const _0xLandBot = (this.p.yVelocity <= 0 || this.p.onGround) && (_0x146a97 + _dashPress >= bottom || _0x869e42 >= bottom);
           const _0xLandTop = (this.p.yVelocity >= 0 || this.p.onGround) && (_0x3e7199 - _dashPress <= top || _0x135a9d <= top);

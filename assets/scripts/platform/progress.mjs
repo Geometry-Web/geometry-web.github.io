@@ -1,3 +1,4 @@
+import { addTreasure } from './rewards.mjs'
 import { readLocal, storeLocal } from './controls.mjs?v=3'
 
 // Main levels use their published star and mana orb awards on first completion.
@@ -10,6 +11,7 @@ const fields = [
   ['Mana Orbs', 'currencyOrbIcon', 'orbs'],
   ['Diamonds', 'GJ_diamondsIcon', 'diamonds'],
   ['Diamond Shards', 'currencyDiamondIcon', 'shards'],
+  ['Demon Keys', 'GJ_bigKey', 'keys'],
 ]
 export function recordOnline(key, level) {
   if (!level || key !== 'online_' + String(level.id).replace(/^online_/, '')) return
@@ -28,6 +30,13 @@ export function totals() {
   const totals = { stars: 0, moons: 0, orbs: 0, diamonds: 0, online: 0, daily: 0, demons: 0,
     secret: window._totalsecretcoins || 0, user: window._totalusercoins || 0 }
   for (const key of new Set(readLocal('gd_completedSet'))) {
+    const floor = /^level_500([1-4])$/.exec(key)
+    if (floor) {
+      const moons = [5, 6, 7, 7][Number(floor[1]) - 1]
+      totals.moons += moons
+      totals.orbs += (moons + 1) * 25
+      continue
+    }
     const stars = mainStars[Number(/^level_(\d+)$/.exec(key)?.[1]) - 1]
     if (!stars) continue
     totals.stars += stars
@@ -41,6 +50,7 @@ export function totals() {
     for (const name of ['stars','moons','orbs','diamonds']) totals[name] += Number(award[name]) || 0
   }
   totals.diamonds += readLocal('wd.questDiamonds', 0)
+  addTreasure(totals)
   totals.shards = Math.max(0, totals.diamonds - readLocal('wd.diamondsSpent', 0))
   return totals
 }

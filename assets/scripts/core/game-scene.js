@@ -863,6 +863,7 @@ class GameScene extends UIScene {
         if (this._practiceModeBarContainer) {
           this._practiceModeBarContainer.setVisible(this._practicedMode && this._practicedMode.practiceMode);
         }
+        if (WD.isTower(window.currentlevel[2])) WD.startTower(this);
         this._instantLevelStart = true;
         this._startGame();
       } else {
@@ -1757,6 +1758,7 @@ class GameScene extends UIScene {
       }
 
       this._applyLevelStartOptions();
+      if (this._tower) WD.towerSpawn(this);
     }
 
     if (this._player && this._player._hitboxTrail) {
@@ -2187,7 +2189,8 @@ class GameScene extends UIScene {
       const currentSpeed = window.speedHack ? Math.sqrt(window.speedHack) : 1;
       const music = this._audio._music;
       try {
-        if (music && music.source && typeof music.setRate === "function" && music.rate !== currentSpeed) music.setRate(currentSpeed);
+        if (this._audio._onlineSource) music.setRate(window.speedHack || 1);
+        else if (music && music.source && typeof music.setRate === "function" && music.rate !== currentSpeed) music.setRate(currentSpeed);
         if (this.sound && this.sound.rate !== currentSpeed) this.sound.rate = currentSpeed;
       } catch (e) {}
     }
@@ -2240,7 +2243,13 @@ class GameScene extends UIScene {
     let rawPercent = (this._playerWorldX / this._level.endXPos) * 100;
     rawPercent = Math.min(100, Math.max(0, rawPercent));
      const shownPercent = this._levelWon ? (this._interpolatedPercent || 0) : rawPercent;
-      if (window.percentageDecimals) {
+      if (this._tower) {
+        const tenths=Math.floor(this._playTime*10);
+        if(this._tower.lastTime!==tenths) {
+          this._tower.lastTime=tenths;
+          this._percentageLabel.setText((tenths/10).toFixed(1)+"s");
+        }
+      } else if (window.percentageDecimals) {
         const key = 1e9 + Math.round(shownPercent * 100);
         if (!this._labelTextCurrent(this._percentageLabel, key)) this._setLabelText(this._percentageLabel, key, shownPercent.toFixed(2) + "%");
       } else {
@@ -2248,7 +2257,8 @@ class GameScene extends UIScene {
         if (!this._labelTextCurrent(this._percentageLabel, key)) this._setLabelText(this._percentageLabel, key, key + "%");
       }
       this._percentageLabel.setVisible(window.showPercentage && !this._menuActive);
-      this._updateProgressBar(shownPercent);
+      if (this._tower) this._gwProgressBar?.setVisible(false);
+      else this._updateProgressBar(shownPercent);
       const startPosTotal = this._level._startPositions ? this._level._startPositions.length : 0;
     if (startPosTotal !== this._startPosCount) {
       this._startPosCount = startPosTotal;
@@ -2319,7 +2329,8 @@ class GameScene extends UIScene {
         if (this._creatorMenuOpen) return;
         this._spaceWasDown = true;
         if (this._levelSelectOverlay) {
-        if (this._levelSelectIsComingSoonPage) {
+        if (this._levelSelectIsTowerPage) {
+          WD.tower(this);
           return;
         }
         this._creatorMenuOpen;
@@ -2410,6 +2421,7 @@ class GameScene extends UIScene {
         this._slideIn = false;
         this._deltaBuffer = 0;
         this._playerWorldX = 0;
+        if (this._tower) WD.towerSpawn(this);
         this._player._lastCollisionWorldX = null;
         this._player._lastCollisionWorldY = null;
         if (this._player2) {
@@ -2469,10 +2481,11 @@ class GameScene extends UIScene {
     this._level.updateEndPortalY(this._cameraY, this._state.isFlying || this._state.isWave || this._state.isUfo || this._state.isSwing || this._state.isSpider);
     if (!this._levelWon && !this._state.isDead && this._level.endXPos > 0) {
       const _0x448396 = 600;
-      if (this._playerWorldX >= this._level.endXPos - _0x448396) {
+      if (this._tower ? this._tower.finish : this._playerWorldX >= this._level.endXPos - _0x448396) {
         this._levelWon = true;
         this._endPortalGameY = this._level._endPortalGameY || 240;
-        this._triggerEndPortal();
+        if (this._tower) this._levelComplete();
+        else this._triggerEndPortal();
       }
     }
     if (this._levelWon) {
@@ -2521,8 +2534,7 @@ class GameScene extends UIScene {
         let _0x435587 = this._level.endXPos || 6000;
         let _0x169d53 = this._playerWorldX;
         this._lastPercent = Math.min(99, Math.max(0, Math.floor(_0x169d53 / _0x435587 * 100)));
-        if (!this._practicedMode.practiceMode) WD.scoreTurn(window.currentlevel?.[2], this._lastPercent);
-        if (this._lastPercent > this._bestPercent && !this._practicedMode.practiceMode) {
+        if (!this._tower && this._lastPercent > this._bestPercent && !this._practicedMode.practiceMode) {
           this._bestPercent = this._lastPercent;
           localStorage.setItem("bestPercent_" + (window.currentlevel[2] || "level_1"), this._bestPercent);
           this._hadNewBest = true;
@@ -2586,7 +2598,8 @@ class GameScene extends UIScene {
     }
     this._playTime += deltaTime / 1000;
     this._audio.update(deltaTime / 1000);
-    deltaTime *= this._level._timeWarp;
+    const timeWarp = this._level._timeWarp;
+    deltaTime *= timeWarp;
     this._level.stepCameraZoom(deltaTime/1000);
 
     if (!window.enableLDM) {
@@ -2668,6 +2681,7 @@ class GameScene extends UIScene {
       }
     }
     let quantizedDelta = this._quantizeDelta(deltaTime);
+    this._audio.syncGameplay(quantizedDelta / (60 * timeWarp));
     let subSteps = quantizedDelta > 0 ? Math.max(1, Math.round(quantizedDelta * 4)) : 0;
     if (subSteps > 60) {
       subSteps = 60;
@@ -2695,6 +2709,7 @@ class GameScene extends UIScene {
       const _primarySharedBefore = this._getDualSharedSignature(this._state);
       this._player.updateJump(verticalDelta);
       this._state.y += this._state.yVelocity * verticalDelta;
+      if (this._tower) horizontalDelta = WD.towerMove(this,subStepDelta*playerSpeed*d,subStepDelta/60);
       this._playerWorldX += horizontalDelta;
       this._player.checkCollisions(this._playerWorldX - centerX);
       const _primaryGravityChanged = this._isDual && !!this._state.gravityFlipped !== _primaryGravityBefore;
@@ -2957,7 +2972,7 @@ class GameScene extends UIScene {
     this._state2.ignorePortals = false;
     if (!this._endCameraOverride) {
       const cameraOffsetX = this._playerWorldX - centerX;
-      if (this._level.endXPos > 0) {
+      if (!this._tower && this._level.endXPos > 0) {
         const maxCameraX = this._level.endXPos - screenWidth;
         if (cameraOffsetX >= maxCameraX - 200) {
           this._endCameraOverride = true;
@@ -3596,7 +3611,6 @@ _applyMirrorEffect() {
       let completedSet;
       try { completedSet = JSON.parse(localStorage.getItem(completedKey) || "[]"); } catch(e) { completedSet = []; }
       const levelId = window.currentlevel[2] || "level_1";
-      WD.scoreTurn(levelId, 100);
       if (!completedSet.includes(levelId)) {
         if (String(levelId).startsWith("online_")) WD.recordOnline(levelId, window._selectedLevelData);
         completedSet.push(levelId);
@@ -3611,8 +3625,8 @@ _applyMirrorEffect() {
       if (this._updatePracticeHUDBar) this._updatePracticeHUDBar();
     }
 
-    const _0x356782 = this._level.endXPos - this._cameraX;
-    const _0x2d967b = b(this._endPortalGameY) + this._cameraY;
+    const _0x356782 = (this._tower ? this._playerWorldX : this._level.endXPos) - this._cameraX;
+    const _0x2d967b = b(this._tower ? this._state.y : this._endPortalGameY) + this._cameraY;
     for (let _0x481f7c = 0; _0x481f7c < 5; _0x481f7c++) {
       this.time.delayedCall(_0x481f7c * 50, () => circleEffect(this, _0x356782, _0x2d967b, 10, screenWidth, 500, false, true, window.mainColor));
     }
@@ -3621,7 +3635,7 @@ _applyMirrorEffect() {
   }
   _isMainLevelForCoinDisplay() {
     const levelId = window.currentlevel?.[2];
-    return !!levelId && Array.isArray(window.allLevels) && window.allLevels.some(level => level?.[2] === levelId);
+    return WD.isTower(levelId) || !!levelId && Array.isArray(window.allLevels) && window.allLevels.some(level => level?.[2] === levelId);
   }
 
 }
