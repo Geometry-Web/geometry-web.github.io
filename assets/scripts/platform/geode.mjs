@@ -1,11 +1,11 @@
-import { converter } from './converter.mjs?v=5'
+import { converter } from './converter.mjs?v=6'
 import { checks, targets } from './extensions.mjs?v=5'
-import { plugins, install, setPack } from './items.mjs?v=5'
+import { plugins, install, setPack } from './items.mjs?v=6'
 import { sheet, row, el, input, button, download, readLocal, storeLocal, run } from './controls.mjs?v=3'
-import { manager, state, entries, logos, watches, stopWatch, loadFiles, pickWatch, watchMod, canWatch, poll, forget } from './mod-loader.mjs?v=5'
+import { manager, state, entries, logos, watches, stopWatch, loadFiles, pickWatch, watchMod, canWatch, poll, forget } from './mod-loader.mjs?v=6'
 import { art, lettering } from './geode-art.mjs'
-import { webAdapter,ports } from './web-adapters.mjs?v=5'
-export { adapter } from './mod-loader.mjs?v=5'
+import { webAdapter,ports } from './web-adapters.mjs?v=6'
+export { adapter } from './mod-loader.mjs?v=6'
 
 function settings(box, m) {
   const fields = []

@@ -68,7 +68,9 @@ window.fetchGdApi = async function (path, options = {}) {
   const proxyUrl = proxyBase ? `${proxyBase}${path.startsWith("/") ? "" : "/"}${path}` : null;
   const urls = [];
   if (directUrl) urls.push(directUrl);
-  if (proxyUrl && proxyUrl !== directUrl) urls.push(proxyUrl);
+  // Keep level requests on the public GD service. The caller can fall back to
+  // the GitHub Pages snapshot and previously saved downloads on failure.
+  if (proxyUrl && proxyUrl !== directUrl && path === "/getGJSongInfo.php") urls.push(proxyUrl);
   let lastError = null;
   for (const url of urls) {
     try {

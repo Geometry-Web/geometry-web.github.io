@@ -1,4 +1,5 @@
 import { readLocal, storeLocal, button, row, el, sheet } from './controls.mjs?v=3'
+import { applyCodeRewards } from './wraith-rewards.mjs'
 
 // Only orbs from level progress count towards Demon Keys. Room rewards
 // never feed back into that calculation. The first five keys unlock entry.
@@ -20,8 +21,10 @@ function opened() {
 export function addTreasure(t) {
   const used = opened()
   t.earnedKeys = Math.floor(t.orbs / orbStep)
-  t.keys = Math.max(0,t.earnedKeys - used.size)
+  t.keys = t.earnedKeys
   t.nextKey = orbStep - t.orbs % orbStep
+  applyCodeRewards(t)
+  t.keys = Math.max(0, t.keys - used.size)
   for(const id of used) {
     const r = index.get(id)
     t[r.type] += r.amount

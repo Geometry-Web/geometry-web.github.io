@@ -270,6 +270,16 @@ class AudioManager {
     const drift = track.loop ? Math.min(diff, length-diff) : diff;
     if (drift > .12) track.seek = target;
   }
+  _disposeMusic() {
+    const previous = this._music;
+    this._music = null;
+    this._musicPlaying = false;
+    if (!previous) return;
+    this._scene.tweens?.killTweensOf(previous);
+    if (previous.pendingRemove) return;
+    previous.stop();
+    previous.destroy();
+  }
   startMusic(StartPosOffset = 0) {
     this._songClock = Math.max(0,this._getLevelSongStartOffset() + StartPosOffset);
     this._syncDelay = .4;
@@ -279,10 +289,7 @@ class AudioManager {
       savedPosition = this._music.seek || 0;
       savedKey = this._music.key;
     }  
-    if (this._music) {
-      this._music.stop();
-      this._music.destroy();
-    }
+    this._disposeMusic();
     if (this._shouldUsePracticeSong()) {
       const practiceSongKey = "StayInsideMe";
       if (this._scene.cache.audio.exists(practiceSongKey)) {
@@ -423,10 +430,7 @@ class AudioManager {
   }
   startMenuMusic() {
     this._songClock = null;
-    if (this._music) {
-      this._music.stop();
-      this._music.destroy();
-    }
+    this._disposeMusic();
     this._music = this._scene.sound.add("menu_music", {
       loop: true,
       volume: this._effectiveVolume()
@@ -474,10 +478,7 @@ class AudioManager {
   }
   fadeInMusic(durationMillis = 1000) {
     this._songClock = null;
-    if (this._music) {
-      this._music.stop();
-      this._music.destroy();
-    }
+    this._disposeMusic();
     if (this._shouldUsePracticeSong()) {
       const practiceSongKey = "StayInsideMe";
       if (this._scene.cache.audio.exists(practiceSongKey)) {

@@ -1,0 +1,186 @@
+.gj-sheet.wd-paths[open] {
+  width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  max-width: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+.wd-paths > :is(header, footer, section), .wd-paths [hidden] { display: none }
+.wd-paths img { pointer-events: none; object-fit: contain; display: block }
+.wd-paths button:not(.path-activate) {
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(.55vmin .8vmin #0006);
+}
+.wd-paths button:focus-visible { outline: .4vmin solid white; outline-offset: .1vmin }
+.wd-paths button img { width: 100%; height: 100% }
+.path-wheel, .path-board { position: relative; grid-area: 1/1 }
+.path-wheel { width: 99vmin; aspect-ratio: 1 }
+.path-wheel[inert] { filter: brightness(.45) }
+.path-wheel[inert]::after { content: ''; position: absolute; inset: -100vh -100vw; background: #0006 }
+.path-stone {
+  position: absolute;
+  inset: 12% 9% 7%;
+  border-radius: 48% 51% 49% 50% / 52% 52% 47% 47%;
+  border: .9vmin solid #050508;
+  box-shadow: inset 0 3vmin 0 #c4d6e03d, inset 0 -4vmin 0 #1b172699,
+    inset 0 0 0 3.5vmin #919bad63, 1vmin 1.4vmin #0006;
+  background:
+    radial-gradient(ellipse 9% 5% at 41% 75%, #3e40562e 90%, transparent),
+    radial-gradient(ellipse 9% 4% at 72% 23%, #a8b5c148 90%, transparent),
+    linear-gradient(82deg,transparent 40%,#8094a85c 40.2%,transparent 40.7%),
+    linear-gradient(155deg,transparent 36%,#8094a85c 36.2%,transparent 36.8%),
+    linear-gradient(24deg,transparent 65%,#8094a85c 65.2%,transparent 65.7%),
+    linear-gradient(#727783,#4c5168 40%,#777d93);
+}
+.path-close { width: 15.8%; aspect-ratio: 1; left: -2%; top: 1.3% }
+.path-heading {
+  position: absolute;
+  inset: 38% 34% 30%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  filter: drop-shadow(.65vmin .75vmin #0006);
+}
+.path-heading img { width: 100%; height: 28% }
+.path-heading img:nth-child(2) { height: 19% }
+.path-choice { width: 19%; height: 19%; translate: -50% -50% }
+.path-badge { display: grid; place-items: center; width: 100%; height: 100%; position: relative }
+.path-badge img { position: absolute; width: 100%; height: 100% }
+.wd-paths .path-badge .path-gem { width: 32%; height: 40% }
+.path-choice.active::before {
+  content: '';
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  box-shadow: 0 0 2.6vmin 1.3vmin #ffeb65;
+}
+.path-choice.complete::after {
+  content: '✓';
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  font-size: 6vmin;
+  color: #adff38;
+  -webkit-text-stroke: .25vmin black;
+}
+.path-board {
+  width: min(92vw, 223dvh);
+  aspect-ratio: 3.24;
+  container-type: inline-size;
+  --path-color: #a35331;
+  border: min(.55vw, 1.3vh) solid #040302;
+  border-radius: 4% / 13%;
+  background:
+    linear-gradient(35deg, transparent 42%, #db997614 42.2%, transparent 42.55%),
+    linear-gradient(134deg, transparent 18%, #db997614 18.1%, transparent 18.4%),
+    linear-gradient(90deg,#46261c,#391e16);
+  box-shadow: inset 0 1.7vmin 0 #703a26, inset 0 -1.7vmin 0 #1e100e,
+    inset 0 0 0 1.7vmin #331812, 0 .8vmin #0006;
+}
+.path-back { top: -7%; left: -2%; width: 7% }
+.path-info { top: -4%; right: -.5%; width: 4.75% }
+.path-label, .path-score, .path-activate, .path-active {
+  position: absolute;
+  left: 50%;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.path-label {
+  top: 0;
+  gap: 2.5cqw;
+  filter: drop-shadow(.45cqw .5cqw #0005);
+}
+.path-label canvas { height: 5.1cqw; max-width: 62cqw }
+.path-score canvas { height: 3.2cqw }
+.path-label .path-badge { width: 11cqw; height: 11cqw }
+.path-ranks {
+  position: absolute;
+  inset: 23% 5% auto;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(11,1fr);
+  padding: 0;
+  margin: 0;
+}
+.path-ranks li { display: grid; place-items: center; aspect-ratio: 1 }
+.path-ranks li:not(.earned) { filter: brightness(.72) }
+.path-ranks li span {
+  width: 70%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: .31cqw solid black;
+  box-sizing: border-box;
+}
+.path-ranks canvas { width: 100%; max-width: 8.16cqw }
+.path-track {
+  position: absolute;
+  inset: 72% 9.1% auto;
+  background: #2c160e;
+  box-shadow: 0 0 0 .28cqw #190e0a;
+  height: .54cqw;
+}
+.path-track div { height: 100%; background: var(--path-color) }
+.path-track span {
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+  background: #4c3429;
+  border: .28cqw solid #29160e;
+  width: 1.3cqw;
+  height: 1.3cqw;
+  border-radius: 50%;
+  z-index: 1;
+}
+.path-track .earned { background: var(--path-color) }
+.path-score {
+  top: 92%;
+  font: 1000 3.2cqw/1 'Arial Black', sans-serif;
+  color: #ffd338;
+  -webkit-text-stroke: .28cqw black;
+  paint-order: stroke fill;
+  gap: .45cqw;
+}
+.path-score img { width: 2.8cqw }
+.wd-paths .path-activate, .path-active { top: 115%; font-size: clamp(14px, 2.1cqw, 30px) }
+.path-active { color: #a0ff36; text-shadow: 0 2px 2px #000 }
+.path-explanation {
+  position: absolute;
+  inset: 15% 8% 18%;
+  display: grid;
+  place-content: center;
+  gap: 1cqw;
+  background: #31170ff8;
+  text-align: center;
+  border-radius: 2cqw;
+  z-index: 2;
+  padding: 0 3cqw;
+  font-size: 2.3cqw;
+}
+.path-explanation b { color: #ffdc34; font-size: 3cqw }
+@media (max-aspect-ratio: 1) {
+  .path-close { left: 0 }
+  .path-board { width: 94vw; aspect-ratio: 1.9 }
+  .path-ranks { top: 38% }
+  .path-label { top: 5% }
+  .path-label .path-badge { width: 12cqw; height: 12cqw }
+  .path-score { font-size: 5cqw; top: 90% }
+  .path-explanation { font-size: 3cqw }
+  .path-info, .path-back { width: 9% }
+}

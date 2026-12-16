@@ -1,6 +1,6 @@
 import { el, row, input, button, choose, download, sheet, run, readLocal, storeLocal } from './controls.mjs?v=3'
 import { codec, read, raw, write } from './format.mjs?v=5'
-import { installed, prepareItems, definition } from './items.mjs?v=5'
+import { installed, prepareItems, definition } from './items.mjs?v=6'
 const encoder = new TextEncoder()
 const levels = () => readLocal('created_levels')
 let database

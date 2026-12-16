@@ -1,4 +1,5 @@
 import { sheet, el, button, readLocal } from './controls.mjs?v=3'
+import { claimCode, claimedRewards } from './wraith-rewards.mjs'
 
 const floors = [
   ['The Tower', 180, 270],
@@ -70,6 +71,64 @@ async function openFloor(scene, panel, index, signal) {
   scene.scene.restart()
 }
 
+function showSecretRoom(scene, room) {
+  const form = el(room, 'form', null, 'wd-wraith-form')
+  const input = el(form, 'input')
+  input.setAttribute('aria-label', 'Secret Room code')
+  input.maxLength = 48
+  input.placeholder = 'Enter a code'
+  input.autocomplete = 'off'
+  input.spellcheck = false
+  const submit = el(form, 'button', null, 'wd-wraith-submit')
+  submit.setAttribute('aria-label', 'Redeem code')
+  for (const part of ['', '_eyes']) {
+    const img = el(submit, 'img')
+    img.src = scene.textures.getBase64('SecretSheet', 'GJ_secretLock4' + part + '_001.png')
+    img.alt = ''
+  }
+  const feedback = el(room, 'output')
+  feedback.setAttribute('aria-live', 'polite')
+  el(room, 'p', '30 permanent codes • Rewards apply to this browser only.')
+  const history = el(room, 'details')
+  function refresh() {
+    history.replaceChildren()
+    const entries = claimedRewards()
+    history.hidden = !entries.length
+    el(history, 'summary', 'Claimed rewards (' + entries.length + ')')
+    for (const { label, icon } of entries.reverse()) {
+      const line = el(history, 'div', null, 'row')
+      el(line, 'strong', label)
+      if (icon) button(line, 'Equip', async () => {
+        input.focus()
+        await new Promise(resolve => loadIconAtlases(scene, [icon.base], resolve))
+        if (!room.isConnected || room.hidden) return
+        if (!iconAtlasReady(scene, icon.base)) throw Error('Icon could not load.')
+        if (icon.prop === 'currentPlayer' && window.customCubeIconSrc) {
+          feedback.textContent = 'Remove your custom cube in the Garage before equipping this icon.'
+          return
+        }
+        localStorage.setItem('icon' + icon.prop[0].toUpperCase() + icon.prop.slice(1), icon.base)
+        window[icon.prop] = icon.base
+        feedback.textContent = 'Equipped ' + label
+      })
+    }
+  }
+  form.onsubmit = event => {
+    event.preventDefault()
+    try {
+      const reward = claimCode(input.value)
+      feedback.textContent = (reward.claimed ? 'Received ' : 'Already claimed • ') + reward.label
+      if (reward.claimed) scene._audio.playEffect('gold02')
+      refresh()
+      if (reward.icon) history.open = true
+      input.value = ''
+    } catch (err) { feedback.textContent = err.message }
+    input.focus()
+  }
+  refresh()
+  input.focus()
+}
+
 export function tower(scene) {
   if (!scene._levelSelectOverlay) return
   const p = sheet(scene, 'The Tower')
@@ -99,12 +158,24 @@ export function tower(scene) {
   }
   if (scene._reduceMenuMotion) stage.classList.add('still')
   const closeInfo = p.root.querySelector('header button')
+  const roomPanel = el(p.root, 'section', null, 'wd-wraith-panel')
+  roomPanel.hidden = true
   let loading
   const stop = () => {
     loading?.abort()
     loading = null
   }
-  p.dispose = stop
+  const returnKey = event => {
+    if (event.key !== 'Escape' || !p.root.open) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) back()
+  }
+  window.addEventListener('keydown', returnKey, true)
+  p.dispose = () => {
+    window.removeEventListener('keydown', returnKey, true)
+    stop()
+  }
   const play = async index => {
     if (loading) return
     const task = new AbortController()
@@ -118,7 +189,7 @@ export function tower(scene) {
     }
   }
   const back = () => {
-    if (stage.dataset.room === 'info') show('interior')
+    if (['info', 'secret'].includes(stage.dataset.room)) show('interior')
     else if (stage.dataset.room === 'interior') show('exterior')
     else p.close()
   }
@@ -127,10 +198,14 @@ export function tower(scene) {
     p.status.textContent = ''
     stage.replaceChildren()
     stage.dataset.room = room
-    p.root.classList.toggle('wd-tower', room !== 'info')
-    p.root.setAttribute('aria-label', { exterior: 'The Tower entrance', interior: 'Tower floors', info: 'Tower information' }[room])
+    p.root.classList.toggle('wd-tower', room in menuSizes)
+    p.root.classList.toggle('wd-secret', room === 'secret')
+    roomPanel.replaceChildren()
+    roomPanel.hidden = room !== 'secret'
+    p.root.setAttribute('aria-label', { exterior: 'The Tower entrance', interior: 'Tower floors', info: 'Tower information', secret: 'Secret Room' }[room])
     p.root.focus({ preventScroll: true })
     if (room === 'info') return
+    if (room === 'secret') return showSecretRoom(scene, roomPanel)
     const art = artwork[room]
     stage.append(art)
     stage.classList.toggle('ready', art.naturalWidth > 0)
@@ -148,6 +223,7 @@ export function tower(scene) {
       for (const x of [409, 2160])
         place(stage, el(stage, 'span', null, 'wd-torch'), [x - 210, 368, 420, 420])
       mapButton(stage, 'Tower information', [2396, 23, 157, 151], () => show('info'), 'info')
+      mapButton(stage, 'Secret Room', [2373, 1250, 180, 181], () => show('secret'), 'wraith')
     }
     mapButton(stage, 'Back', [23, 11, 184, 205], back, 'back')
   }
@@ -156,12 +232,14 @@ export function tower(scene) {
     back()
   }
   p.root.addEventListener('keydown', event => {
-    if (stage.dataset.room === 'info') return
+    if (!(stage.dataset.room in menuSizes)) return
     const entries = [...stage.querySelectorAll('.door')]
     const i = entries.indexOf(document.activeElement)
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    if (event.ctrlKey || event.altKey || event.metaKey) return
+    const key = { KeyW: 'ArrowUp', KeyA: 'ArrowLeft', KeyD: 'ArrowRight' }[event.code] || event.key
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(key)) {
       event.preventDefault()
-      const up = event.key === 'ArrowUp'
+      const up = key === 'ArrowUp' || key === 'ArrowRight'
       const next = i < 0 ? (up ? 0 : entries.length - 1) : (i + (up ? 1 : -1) + entries.length) % entries.length
       entries[next].focus()
     } else if (event.target === p.root && (event.key === 'Enter' || event.key === ' ')) {
@@ -171,13 +249,14 @@ export function tower(scene) {
   })
   closeInfo.onclick = back
   closeInfo.setAttribute('aria-label', 'Back to floors')
-  el(p.inner, 'p', 'Choose a door from the bottom up. Use ↑ and ↓ to select a floor and Enter to play.')
+  el(closeInfo.parentElement, 'h2', 'Secret Room', 'wd-wraith-title')
+  el(p.inner, 'p', 'Select a door with the arrow keys or W, A and D. Press Enter to play.')
   const list = el(p.inner, 'ol', null, 'wd-floor-progress')
   floors.forEach(([name], i) => {
     const { done, slots } = progress[i]
     el(list, 'li', name + (done ? ' • Complete' : '') + ' • ' + slots.length + '/3 coins')
   })
-  el(p.inner, 'p', 'Move with A and D or the arrow keys. Jump with Space or tap the screen.')
+  el(p.inner, 'p', 'Move with A/D or ←/→. Jump with W, ↑, Space or a tap.')
   show('exterior')
   if(!scene.cache.audio.exists('tower01')) button(p.footer,'Choose Tower music',()=>{
     const pick=document.createElement('input')
@@ -248,8 +327,8 @@ export function towerSpawn(scene) {
 }
 export function towerMove(scene,forward,dt) {
   const t=scene._tower
-  const direction=Number(t.right || scene._rightKey.isDown || scene._dKey.isDown)-
-    Number(t.left || scene._leftKey.isDown || scene._aKey.isDown)
+  const direction=Number(t.right || window.kbDirectionDown('right'))-
+    Number(t.left || window.kbDirectionDown('left'))
   const limit=dt*(direction?8:13)
   t.speed+=Math.max(-limit,Math.min(limit,direction-t.speed))
   const x=scene._playerWorldX

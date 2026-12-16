@@ -1,4 +1,3 @@
-import { logicFields } from './logic.mjs'
 import { item, plugin } from './extensions.mjs?v=5'
 import { sheet, row, el, input, button, choose, download, readLocal, storeLocal } from './controls.mjs?v=3'
 export const plugins = () => readLocal('wd.plugins')
@@ -14,7 +13,7 @@ export const itemId = (key) => byName.get(key)
 export const nameOf = (id) =>
   definition(id)?.name ||
   enabled().find((p) => p.labels?.[id])?.labels[id] ||
-  getObjectFromId(id)?.frame ||
+  triggerName(id) || getObjectFromId(id)?.frame ||
   String(id)
 
 function asset(scene, key, src, entry) {
@@ -269,6 +268,38 @@ export function objectPicker(scene) {
   button(p.footer, 'Extensions', () => manage(scene))
   render()
 }
+const names = {
+  22:'Reset entry',23:'From bottom',24:'From top',25:'From left',26:'From right',27:'Scale up',28:'Scale down',
+  29:'Background color',30:'Ground color',31:'Start position',32:'Ghost on',33:'Ghost off',34:'Start position',
+  55:'Fade',56:'From left',57:'From right',58:'Rotate',59:'Rotate back',914:'Text',1612:'Hide player',
+  1613:'Show player',1616:'Stop',1818:'Background effect on',1819:'Background effect off',1915:'Reset entry',
+  1916:'Camera offset',2015:'Camera rotation',2016:'Camera guide',2062:'Camera edge',2065:'Custom particle',
+  2069:'Force block',2900:'Rotate gameplay',2901:'Gameplay offset',2925:'Camera mode',2999:'Set up middleground',
+  3016:'Advanced follow',3029:'Change background',3030:'Change ground',3031:'Change middleground',3032:'Keyframe',
+  3033:'Keyframe animation',3604:'Event',3606:'Background speed',3612:'Middleground speed',3613:'UI settings',
+  3620:'Item compare',3640:'State block',3641:'Item persist',3642:'BPM guide',3645:'Circular force',
+  3655:'State block',3660:'Edit advanced follow',3661:'Retarget advanced follow'
+}
+function triggerName(id) {
+  const def=getObjectFromId(id)
+  if(def?.type!=='trigger')return ''
+  return names[id] || String(def.editorFrame||def.frame||'').replace(/^edit_e(Sh_)?/,'')
+    .replace(/(Com)?(Btn)?_001.png$/,'').replace(/([a-z])([A-Z])/g,'$1 $2')
+}
+const help = {
+  2062:'Use a guide group to bound one side of the camera. Set the group to zero to release it.',
+  2065:'Enter particle values separated by the letter a. Assign a group for Spawn Particle.',
+  2899:'Use 1 to enable an option and -1 to turn it off. Leave unchanged options blank.',
+  2900:'Saved for export. Rotating the gameplay axes is unavailable in this player.',
+  2901:'Saved for export. Offset gameplay tracks are unavailable in this player.',
+  2904:'Layer-restricted shaders are skipped. Whole-screen shader effects need WebGL.',
+  3032:'Use the same animation ID on each frame and increase the frame index along the path.',
+  3604:'Spawn a group on an event. For example, 69.70 listens for jump press and release.',
+  3609:'Check the two block IDs once. Spawn the On group if they touch or the Off group otherwise.',
+  3618:'Rearm activated group members. Existing transformations stay in place.',
+  3641:'Keep the item or timer across attempts on this level. Reset sets the value to zero.',
+  3642:'Shows beat markers on the editor grid with Guides enabled.',
+}
 export function properties(scene) {
   const ids = scene._getCurrentSelectedEditorObjectIds()
   const selection = ids.map((id) => scene._getEditorSaveObjectForObjectId(id)).filter(Boolean)
@@ -291,16 +322,21 @@ export function properties(scene) {
       .join('\n'),
   )
   const type = def?.triggerId || first.id
+  if (help[type]) el(p.inner, "p", help[type])
   const edits = []
   if (selection.every((x) => x.id === first.id)) {
     const keys = { 135: "Hide in play", ...triggerFields[type] }
     if (getObjectFromId(first.id)?.type === 'trigger')
-      Object.assign(keys, { 10: 'Duration', 11: 'Touch triggered', 51: 'Target group', 62: 'Spawn triggered', 87: 'Multi trigger', ...logicFields[type] })
+      Object.assign(keys, { 10: 'Duration', 11: 'Touch triggered', 51: 'Target group', 62: 'Spawn triggered', 87: 'Multi trigger', 30: "Easing", 85: "Easing rate", ...window.WD.effectFields?.[type], ...triggerFields[type] })
     const fields = row(p.inner)
     for (const [k, label] of Object.entries(keys)) {
-      const node = input(fields, label, raw[k], ['152','435'].includes(k)?'text':'number')
+      const node = input(fields, label, raw[k], ['145','152','430','435'].includes(k)?'text':'number')
+      if (node.type === "number") node.step = "any"
       edits.push([k, node])
     }
+    const field = key => edits.find(([k])=>k===key)?.[1].value || raw[key]
+    if (+type===1934||+type===3602) window.WD.audioImport(scene,p.inner,+type,()=>field("392"))
+    if (+type===3031) window.WD.visualImport(scene,p.inner,+type,()=>field("535")||raw[533])
   }
   const r = row(p.inner),
     key = input(r, 'Other property number'),
@@ -335,6 +371,13 @@ export function properties(scene) {
     }
     for (const [k, node] of edits) {
       if (node.value === '' || node.value === String(raw[k])) continue
+      if (k==='430'||k==='145') {
+        const ok=k==='430'?/^\d+(?:\.\d+)*$/.test(node.value):
+          node.value.length<=8192&&node.value.split('a').every(n=>n!==''&&Number.isFinite(+n))
+        if(!ok || /[,;]/.test(node.value)) throw Error('Invalid '+(k==='430'?'event IDs':'particle data'))
+        values[k]=node.value
+        continue
+      }
       if (['152','435'].includes(k)) {
         if(!/^\d+\.\d+(?:\.\d+\.\d+)*$/.test(node.value)) throw Error('Enter pairs separated by dots.')
         values[k]=node.value
@@ -342,7 +385,7 @@ export function properties(scene) {
       }
       if (
         !Number.isFinite(+node.value) ||
-        (+node.value < 0 && !['28','29','68','72','73','176'].includes(k)) ||
+        (+node.value < 0 && ['10','51','71','80','95','392'].includes(k)) ||
         (['11','62','87','135','110'].includes(k) && !['0', '1'].includes(node.value))
       )
         throw Error('Invalid trigger value.')
@@ -353,16 +396,29 @@ export function properties(scene) {
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('Expected a JSON object.')
       values.kWD = encodeURIComponent(JSON.stringify(data))
     }
-    for (const o of selection) Object.assign(o._raw, values)
+    for (const o of selection) {
+      Object.assign(o._raw??={}, values)
+      for(const [k,prop] of Object.entries({6:'rot',21:'color1',22:'color2',128:'scaleX',129:'scaleY'}))
+        if(k in values)o[prop]=+values[k]
+    }
+    scene._editorGridRenderState=null
     p.close()
   })
 }
 export const customIds = () => catalog().map((x) => itemId(x.id)).filter(Boolean)
 
 const triggerFields = {
+  1006:{7:'Red',8:'Green',9:'Blue',45:'Fade in',46:'Hold',47:'Fade out',52:'Target type'},
+  1520:{75:'Strength',84:'Interval'},1585:{76:'Animation ID'},1595:{56:'Activate',81:'Hold',82:'Toggle mode'},
+  1611:{80:'Item ID',77:'Target count',56:'Activate',104:'Multi activate'},
+  1615:{80:'Item ID'},1811:{80:'Item ID',77:'Count',88:'Comparison',56:'Activate'},
+  1812:{56:'Activate'},1814:{90:'Speed',91:'Delay',92:'Offset',105:'Maximum speed'},
+  1815:{80:'Block A',95:'Block B',93:'On exit',56:'Activate group'},1816:{80:'Block ID',94:'Dynamic'},
+  1817:{80:'Item ID',77:'Amount'},2900:{166:'Direction',167:'Mode',169:'Keep velocity',171:'New channel'},
+  2901:{290:'X offset',291:'Y offset'},3022:{51:'Destination group'},
   901: {28:'Move X',29:'Move Y',30:'Easing'}, 1007:{35:'Opacity'},1049:{56:'Activate group'},
   1268:{63:'Delay'}, 1346:{68:'Degrees',71:'Center group'}, 1347:{71:'Follow group',72:'X modifier',73:'Y modifier'},
   1913:{371:'Zoom'},1914:{110:'Exit static',71:'Camera group',101:'Axis'},1916:{28:'Offset X',29:'Offset Y',101:'Axis'},
-  1935:{120:'Time multiplier'},2015:{68:'Rotation in degrees'},2904:{196:'First shader layer',197:'Last shader layer'},2919:{176:'Grayscale'},2920:{176:'Sepia'},
+  1935:{120:'Time multiplier'},2015:{68:'Rotation in degrees'},2904:{192:'Disable all',196:'First shader layer',197:'Last shader layer'},2919:{176:'Grayscale'},2920:{176:'Sepia'},
   2921:{176:'Invert'},2922:{176:'Hue in degrees'},3029:{533:'Background'},3030:{534:'Ground'},
 }

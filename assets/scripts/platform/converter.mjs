@@ -1,7 +1,7 @@
 import { readMod, groupFiles, sources, snapshot } from './local-mods.mjs?v=5'
 import { plugin } from './extensions.mjs?v=5'
-import { webAdapter, ports } from './web-adapters.mjs?v=5'
-import { enabled, install } from './items.mjs?v=5'
+import { webAdapter, ports } from './web-adapters.mjs?v=6'
+import { enabled, install } from './items.mjs?v=6'
 import { el, row, button, download } from './controls.mjs?v=3'
 
 export async function convertMod(files) {

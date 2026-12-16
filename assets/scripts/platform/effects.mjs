@@ -1,12 +1,30 @@
 import {logic,logicFields,ease,stepLogic} from './logic.mjs'
+import {areaFields,runArea,stepArea,resetArea} from './area.mjs'
+import {audioFields,runAudio,stepAudio,resetAudio} from './trigger-audio.mjs'
+import {shaderFields,runShader,stepShaders,resetShaders} from './shaders.mjs'
+import {motionFields,runMotion,stepMotion,resetMotion} from './motion.mjs'
+import {visualFields,runVisual,stepVisual,resetVisual} from './visuals.mjs'
+import {advancedFields,runAdvanced,stepAdvanced,resetAdvanced,passiveTriggers} from './advanced.mjs'
+export {motionStep} from './motion.mjs'
+export {renderArea} from './area.mjs'
+export {audioImport} from './trigger-audio.mjs'
+export {visualImport} from './visuals.mjs'
+export {resetCounts,passiveTriggers} from './advanced.mjs'
+export const effectFields = {...logicFields,...areaFields,...shaderFields,...motionFields,...advancedFields,...visualFields,...audioFields}
 export {groupScale} from './logic.mjs'
 // Whole-scene effects share the existing positional, touch and spawn scheduler.
-export const extraTriggers = new Set([...Object.keys(logicFields).map(Number),1914, 1916, 2015, 2904, 2919, 2920, 2921, 2922, 3022, 3029, 3030, 3600])
+export const extraTriggers = new Set([...Object.keys(effectFields).map(Number).filter(id=>id!==3032 && id!==3642 && !passiveTriggers.has(id)),1914, 1916, 2015, 2904, 2919, 2920, 2921, 2922, 3022, 3029, 3030, 3600])
 const filters = { 2919: 'grayscale', 2920: 'sepia', 2921: 'invert', 2922: 'hue-rotate' }
 const clamp = (v, min, max) => Math.min(max, Math.max(min, Number(v) || 0))
 
 export function resetEffects(level) {
   const state = level._wdEffects
+  resetShaders(level,state)
+  resetArea(level,state)
+  resetMotion(level,state)
+  resetAudio(level,state)
+  resetVisual(level,state)
+  const timers = resetAdvanced(level,state)
   if (!state) return
   const scene = level._scene
   scene.cameras.main.setAngle(0).setScroll(0, 0)
@@ -17,7 +35,7 @@ export function resetEffects(level) {
     window._groundId = state.ground
     level.applyGroundTexture()
   }
-  level._wdEffects = null
+  level._wdEffects = timers ? { values:{}, transitions:{}, timers } : null
   if(state.scales)level._applyGroupTransforms(new Set(Object.keys(state.scales).map(Number)))
 }
 
@@ -30,7 +48,12 @@ export function runEffect(level, trigger) {
     const duration = clamp(raw[10], 0, 120)
     state.transitions[name] = { start: state.values[name] || 0, value, duration, time: 0, easing: +raw[30], rate: +raw[85]||2 }
   }
-  if (id === 1914) {
+  if (shaderFields[id]) runShader(level,trigger,state)
+  else if (areaFields[id]) runArea(level,trigger,state)
+  else if (motionFields[id]) runMotion(level,trigger,state)
+  else if (audioFields[id]) runAudio(level,trigger,state)
+  else if (visualFields[id]) runVisual(level,trigger,state)
+  else if (id === 1914) {
     const group = Number(raw[71])
     const follow = !+raw[110] && group && (level._wdGuides?.has(group) || level._groupSprites?.[group]?.length)
     for (const name of ['staticX','staticY']) {
@@ -44,13 +67,21 @@ export function runEffect(level, trigger) {
   } else if (id === 2015) {
     move('angle', (+raw[452] ? state.values.angle || 0 : 0) + clamp(raw[68], -3600, 3600))
   } else if (id === 2904) {
+    if (+raw[192]) {
+      resetShaders(level,state)
+      for (const name of Object.values(filters)) {
+        delete state.values[name]
+        delete state.transitions[name]
+      }
+      scene.game.canvas.style.filter = ''
+    }
     // Canvas CSS can only address the whole frame. A restricted shader pass
     // must never recolor unrelated layers, the player, or the interface.
     const first=Number(raw[196]), last=Number(raw[197])
     state.restrictedShader = (first>0 && first<=15) || (last>=0 && last<15)
   } else if (filters[id]) {
     move(filters[id], id === 2922 ? clamp(raw[176], -3600, 3600) : clamp(raw[176], 0, 1))
-  } else if (id === 3022 && scene._tower) {
+  } else if (id === 3022) {
     const group=Number(raw[51])
     if(group && level._groupSprites?.[group]?.length) {
       const {cx,cy}=level._getGroupCenter(group)
@@ -79,7 +110,8 @@ export function runEffect(level, trigger) {
     state.end ??= level.endXPos
     level.endXPos = Math.min(level.endXPos, Math.max(trigger.x, scene._playerWorldX))
   } else if (logicFields[id]) logic(level,trigger,state)
-  stepEffects(level, 0)
+  if (advancedFields[id]) runAdvanced(level,trigger,state)
+  stepEffects(level, 0, id === 2904)
 }
 
 export function stepEffects(level, dt, dirty = false) {
@@ -112,9 +144,16 @@ export function stepEffects(level, dt, dirty = false) {
     if (progress >= 1) delete state.transitions[name]
     dirty = true
   }
+  stepArea(level,state,dt)
+  stepMotion(level,state,dt)
+  stepShaders(level,state,dt)
+  stepAudio(level,state,dt)
+  stepVisual(level,state,dt)
+  if (stepAdvanced(level,state,dt)) dirty=true
   if (!dirty) return
   scene.cameras.main.setAngle(values.angle || 0).setScroll(
-    (values.x || 0) + (values.staticX || 0), (values.y || 0) + (values.staticY || 0))
+    (values.x || 0) + (values.staticX || 0) + (values.edgeX || 0),
+    (values.y || 0) + (values.staticY || 0) + (values.freeY || 0) + (values.edgeY || 0))
   const style = state.restrictedShader ? '' : Object.values(filters).filter((name) => values[name])
     .map((name) => name + '(' + values[name] + (name === 'hue-rotate' ? 'deg)' : ')')).join(' ')
   if (scene.game.canvas.style.filter !== style) scene.game.canvas.style.filter = style

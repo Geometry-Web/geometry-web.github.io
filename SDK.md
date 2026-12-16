@@ -66,3 +66,19 @@ The published site offers **DLL → Web** in Geode. Custom load and dropping fil
 - `await WebDashers.convertMod(files)` accepts a FileList or array of Files and returns `{ pack, source, arch, mode }` on success. It rejects unrecognized inputs. `WebDashers.getMod(id)` returns manifest, warnings and source for recognized imports or web adapters.
 
 The Geode interface uses artwork from [Geode](https://github.com/geode-sdk/geode) 6.1.0 under the [Boost Software License](assets/geode/LICENSE.txt). The catalog loads from [the Geode index](https://api.geode-sdk.org/v1/mods).
+
+## Read-only online levels
+
+Use `WebDashers.online` for public data. The local project interface stays at `WebDashers.levels`.
+
+```js
+const api = WebDashers.online
+const page = await api.search('Speed Racer', { page: 0 })
+console.log(page.source, new Date(page.time), page.levels)
+const { level } = await api.get(3543219)
+console.log(level.name, level.creator, level.downloads)
+```
+
+Search accepts the [public query fields](https://boomlings.dev/endpoints/levels/getGJLevels21) including type and difficulty. Search pages are zero-based. The response includes levels, total, offset and size. Individual records expose the original fields and normalized metadata. Each response reports `source` (live, memory, cache or snapshot), `saved`, `time` in milliseconds since the Unix epoch and a message.
+
+`await api.download(id)` returns the server's level payload in `data` and its metadata in `level`. Downloads require live access or a matching copy previously saved on the device. Missing results and unsupported offline queries reject the promise. The snapshot contains no level payloads.

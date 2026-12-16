@@ -1,6 +1,8 @@
-import { publicData } from './levels.mjs?v=3'
-import { el, row, input, button, sheet, readLocal, storeLocal } from './controls.mjs?v=3'
-import { totals } from './progress.mjs?v=5'
+import { paths } from './paths.mjs'
+import { publicData } from './levels.mjs?v=4'
+import { el, row, button, sheet, readLocal, storeLocal } from './controls.mjs?v=3'
+import { showCollections, collectionDetails } from './collections.mjs?v=1'
+import { totals } from './progress.mjs?v=6'
 
 const routes = {
   highscore: ['Scores','getGJScores20'],
@@ -22,7 +24,7 @@ export function parseCollection(text, kind) {
     const ids = (info[kind === 'lists' ? 51 : 3] || '').split(',').filter((id) => /^[1-9]\d*$/.test(id))
     if (!ids.length || !/^\d+$/.test(info[1])) throw Error('Unexpected collection response.')
     const name = kind === 'gauntlets' ? (gauntlets[info[1]-1] || 'Gauntlet ' + info[1]) : info[2]
-    return { id: info[1], name, ids, author: info[50] }
+    return { id: info[1], name, ids, author: info[50], ...collectionDetails(info, kind) }
   })
   const paging = sections.find((s) => /^\d+:\d+:\d+$/.test(s))
   return { data, count: Number(paging?.split(':')[0]) || data.length }
@@ -30,13 +32,12 @@ export function parseCollection(text, kind) {
 
 function browse(scene, kind, initial = 0, filter = '') {
   const [title, route] = routes[kind]
+  if (kind === 'lists' || kind === 'mapPacks')
+    return showCollections(scene, kind, title, route, parseCollection, initial, filter)
   const panel = sheet(scene, title)
   const actions = row(panel.inner)
   const list = el(panel.inner, 'div')
   let page = initial, serial = 0
-  const local = ['highscore','gauntlets'].includes(kind)
-  const query = kind === 'lists' ? input(actions, 'List name or ID', filter) : null
-  if (query) button(actions, 'Search', () => { page = 0; load() })
   if (kind === 'highscore') {
     for (const [key, label] of [['top','Stars'],['creators','Creators']])
       button(actions, label, () => { filter = key; page = 0; load() })
@@ -49,14 +50,13 @@ function browse(scene, kind, initial = 0, filter = '') {
     list.replaceChildren()
     panel.status.textContent = 'Loading…'
     prev.disabled = next.disabled = true
-    const params = kind === 'highscore' ? { type: filter || 'top', count: 100 } :
-      kind === 'lists' ? { type: 0, str: query.value.trim(), featured: query.value.trim() ? 0 : 1, page } :
-      kind === 'mapPacks' ? { page } : {}
+    const params = kind === 'highscore' ? { type: filter || 'top', count: 100 } : {}
     try {
-      const result = parseCollection(await publicData('/' + route + '.php', params, force), kind)
+      const meta = {}
+      const result = parseCollection(await publicData('/' + route + '.php', params, force, meta), kind)
       if (!panel.root.open || serial !== request) return
       const completed = new Set(readLocal('gd_completedSet'))
-      const data = local ? result.data.slice(page*10, page*10+10) : result.data
+      const data = result.data.slice(page*10, page*10+10)
       for (const entry of data) {
         const card = row(list)
         card.classList.add('wd-collection')
@@ -75,13 +75,13 @@ function browse(scene, kind, initial = 0, filter = '') {
           button(card, entry.ids.length <= 10 ? 'View' : (i+1) + '–' + (i+ids.length), () => {
             panel.close()
             scene._openOnlineLevelsScene({ type: 10, str: ids.join(',') }, () => scene._closeCreatorMenu(true),
-              () => { scene._openCreatorMenu(); browse(scene, kind, page, query?.value || filter) })
+              () => { scene._openCreatorMenu(); browse(scene, kind, page, filter) })
           })
         }
       }
       prev.disabled = page === 0
       next.disabled = (page+1)*10 >= result.count
-      panel.status.textContent = 'Page ' + (page+1) + ' of ' + Math.max(1, Math.ceil(result.count/10))
+      panel.status.textContent = (meta.saved ? meta.message+' • ' : '')+'Page ' + (page+1) + ' of ' + Math.max(1, Math.ceil(result.count/10))
     } catch (err) {
       if (request !== serial || !panel.root.open) return
       panel.status.textContent = err.message
@@ -117,36 +117,6 @@ function quests(scene) {
     })
   })
 }
-const names = ['Fire','Ice','Poison','Shadow','Lava','Earth','Blood','Metal','Light','Soul']
-function paths(scene) {
-  advancePath()
-  const p = sheet(scene, 'Paths')
-  const score = totals()
-  const record = readLocal('wd.paths', { earned: {} })
-  el(p.inner,'p','Choose one path. Each new star or moon advances your active path on this device.')
-  names.forEach((name,index) => {
-    const r = row(p.inner)
-    const points = record.earned[name] || 0
-    r.classList.add('wd-path')
-    const symbol=el(r,'img')
-    symbol.src=scene.textures.getBase64('GJ_GameSheet03','pathIcon_'+String(index+1).padStart(2,'0')+'_001.png')
-    symbol.alt=''
-    el(r,'b',name+' • Rank '+Math.floor(points/100))
-    const bar = el(r, 'progress')
-    bar.max = 1000
-    bar.value = points
-    bar.setAttribute('aria-label',name)
-    el(r, 'span', points + ' / 1000')
-    if (points >= 1000) el(r,'small','Complete')
-    else if (record.active === name) el(r,'small','Active')
-    else button(r,'Activate',()=>{
-      record.active = name
-      record.base = score.stars + score.moons
-      storeLocal('wd.paths',record)
-      paths(scene)
-    }).setAttribute('aria-label','Activate '+name)
-  })
-}
 export function advancePath() {
   const record = readLocal('wd.paths', null)
   if (!record?.active) return
@@ -160,5 +130,5 @@ export function advancePath() {
 
 export function creatorFeature(scene, kind) {
   if (routes[kind]) return browse(scene, kind)
-  return { challenge: quests, paths }[kind](scene)
+  return kind === 'paths' ? paths(scene, advancePath) : quests(scene)
 }

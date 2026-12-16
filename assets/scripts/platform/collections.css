@@ -1,0 +1,127 @@
+.gj-sheet.wd-books-open {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border: none;
+  outline: none;
+  background: linear-gradient(#0066ff, #002f72);
+}
+.wd-books-open > :is(header, section, footer), .wd-books [hidden] { display: none }
+.wd-books {
+  container-type: size;
+  position: absolute;
+  inset: 0;
+  width: min(100vw, 177.77778dvh);
+  aspect-ratio: 16 / 9;
+  margin: auto;
+  user-select: none;
+}
+.wd-books > * { position: absolute }
+.wd-books img, .wd-books canvas { display: block; pointer-events: none }
+.wd-books canvas { max-width: 100%; height: auto }
+.wd-books span { display: block; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap }
+.wd-books button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+  border: 0;
+  touch-action: manipulation;
+}
+.wd-books button:hover { transform: scale(1.055) }
+.wd-books button:active { transform: scale(.94) }
+.wd-books button:focus-visible { outline: 3px solid #fff; outline-offset: 3px }
+.wd-books button > img { width: 100% }
+.wd-books .bottomLeft, .wd-books .bottomRight { bottom: 0; width: 12.4% }
+.wd-books .bottomRight { right: 0; transform: scaleX(-1) }
+.wd-books .left, .wd-books .right { left: 16.1%; top: 14%; width: 4.1%; height: 73% }
+.wd-books .right { left: auto; right: 16.1%; transform: scaleX(-1) }
+.wd-books .top { left: 15.4%; top: 6.95%; width: 69.2% }
+.wd-books .bottom { left: 15.85%; top: 82.25%; width: 68.3% }
+.wd-books .heading { left: 30.5%; top: 2.7%; width: 39% }
+.wd-books.mapPacks .heading { display: grid; place-items: center; top: 8.4%; font-size: 7.5cqh }
+.wd-books .back { top: 1.7%; left: 1.7%; width: 5.55% }
+.wd-books .prev, .wd-books .next { top: 44.5%; width: 5.55% }
+.wd-books .prev { left: 1.7% }
+.wd-books .next { right: 1.7% }
+.wd-books .next img { transform: scaleX(-1) }
+.wd-books .refresh { right: .8%; bottom: 1.25%; width: 8% }
+.wd-books .help { left: 3.25%; bottom: 5.55%; width: 4.25% }
+.wd-books .jump, .wd-books .search, .wd-books .view {
+  border: .45cqh solid #06080a;
+  border-radius: 1.6cqh;
+  box-shadow: 0 0 0 .28cqh white, inset .25cqh .27cqh .12cqh #fffc, inset -.25cqh -.27cqh .12cqh #0008;
+  background: #20ddde;
+  font-size: 4.6cqh;
+}
+.wd-books .jump, .wd-books .search { top: 8%; right: 1.3%; width: 4.65%; aspect-ratio: 1 }
+.wd-books .search { top: 19.5%; background: #84de1f }
+.wd-books .search img { width: 72% }
+.wd-books-stat { top: 1.5%; right: 1.1%; max-width: 26%; font-size: 3.6cqh }
+.wd-books .wd-books-note {
+  bottom: .3%;
+  left: 10%;
+  width: 80%;
+  text-align: center;
+  font-size: clamp(9px, 2.6cqh, 22px);
+  color: #fff7bd;
+}
+.wd-pages {
+  left: 19%;
+  top: 17.4%;
+  width: 62%;
+  height: 67.7%;
+  background: #9e592f;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
+}
+.wd-pages > p { margin: 20% auto; text-align: center; max-width: 90%; overflow-wrap: anywhere }
+.wd-pages article {
+  position: relative;
+  height: 28.2cqh;
+  border-bottom: 1px solid #0006;
+}
+.wd-pages article:nth-child(even) { background: #c1723e }
+.wd-books.mapPacks article { height: 31.25cqh }
+.wd-pages article > * { position: absolute }
+.wd-pages .face { left: .85%; top: 20%; height: 50%; width: 12.7%; object-fit: contain }
+.wd-pages .face.rated { filter: drop-shadow(0 0 .55cqh #ffea00) }
+.wd-pages .title, .wd-pages .stats, .wd-pages .reward { display: flex; align-items: center }
+.wd-pages .title { top: 8%; left: 13.8%; width: 64%; gap: 1.2cqw; height: 22%; font-size: 6.45cqh }
+.wd-pages .info { width: 2.7cqw; flex: none }
+.wd-pages .author { left: 14.1%; top: 34%; max-width: 62%; font-size: 4.9cqh }
+.wd-pages .meter {
+  top: 56%;
+  left: 13.8%;
+  width: 46.5%;
+  height: 14.5%;
+  background: #0007;
+  border: .44cqh solid transparent;
+  border-radius: 4cqh;
+  overflow: hidden;
+  font-size: 3.55cqh;
+}
+.wd-pages .meter div { height: 100%; background: #f54 }
+.wd-pages .meter span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) }
+.wd-pages .meter img { position: absolute; height: 100%; right: .25%; top: 0 }
+.wd-pages .reward { left: 1.7%; top: 72%; gap: .4cqw; font-size: 3.5cqh }
+.wd-pages .reward img { width: 2.2cqw }
+.wd-pages .stats { left: 14.2%; top: 76%; font-size: 3.85cqh; gap: .46cqw }
+.wd-pages .stats img { height: 4.5cqh }
+.wd-books.lists .stats span { margin-right: 2.65cqw }
+.wd-pages .view { top: 35%; left: 80%; width: 17%; height: 31%; background: #84dc24; font-size: 5.35cqh }
+.wd-books.mapPacks .face { top: 24%; left: 2%; width: 13%; height: 47% }
+.wd-books.mapPacks .title { top: 8%; left: 17%; width: 58%; justify-content: center; font-size: 7.85cqh }
+.wd-books.mapPacks .meter { top: 43%; left: 17%; width: 58%; height: 16%; font-size: 4.25cqh }
+.wd-books.mapPacks .stats { left: 17%; width: 58%; justify-content: center; top: 67%; font-size: 5.8cqh; gap: 1.05cqw }
+.wd-books.mapPacks .stats img { height: 7.4cqh }
+.wd-books.mapPacks .stats img:first-of-type { margin-right: 4.9cqw }
+.wd-books.mapPacks .view { top: 24%; height: 48%; font-size: 5.3cqh }

@@ -4576,7 +4576,16 @@ if (this.p.isFlying || this.p.isUfo) {
     if (sp <= (SpeedPortal.TWO_TIMES + SpeedPortal.THREE_TIMES) / 2) return 1.914398;
     return 1.922398;
   }
+  _gravityScale() {
+    const motion = this._gameLayer._wdEffects?.motion;
+    return (this._scene._state2 === this.p ? motion?.gravity2 : motion?.gravity1) ?? 1;
+  }
   updateJump(_0x3d1c6f) {
+    const effects = this._gameLayer._wdEffects;
+    const secondary = this._scene._state2 === this.p;
+    if (effects && (secondary ? effects.disable2 || effects.motion?.block2 : effects.disable1 || effects.motion?.block1)) {
+      this.p.upKeyDown = this.p.upKeyPressed = this.p.queuedHold = false;
+    }
     if (!this.p.upKeyDown) {
       this.p._spiderOrbInputLocked = false;
     }
@@ -4626,7 +4635,7 @@ if (this.p.isFlying || this.p.isUfo) {
       this._applySlopeJumpBoost();
       this.runRotateAction();
     } else if (this.p.isJumping) {
-      this.p.yVelocity = this._gdTrunc(this.p.yVelocity - this._gdSpeedConsts().grav * _0x3d1c6f * this.flipMod());
+      this.p.yVelocity = this._gdTrunc(this.p.yVelocity - this._gdSpeedConsts().grav * this._gravityScale() * _0x3d1c6f * this.flipMod());
       if (this.playerIsFalling()) {
         this.p.isJumping = false;
         this.p.onGround = false;
@@ -4635,7 +4644,7 @@ if (this.p.isFlying || this.p.isUfo) {
       if (this.playerIsFalling()) {
         this.p.canJump = false;
       }
-      this.p.yVelocity = this._gdTrunc(this.p.yVelocity - this._gdSpeedConsts().grav * _0x3d1c6f * this.flipMod());
+      this.p.yVelocity = this._gdTrunc(this.p.yVelocity - this._gdSpeedConsts().grav * this._gravityScale() * _0x3d1c6f * this.flipMod());
       if (this.p.gravityFlipped) {
         this.p.yVelocity = Math.min(this.p.yVelocity, 30);
       } else {
@@ -4724,7 +4733,7 @@ if (this.p.isFlying || this.p.isUfo) {
     if (this.p.upKeyDown && isFalling) {
       _0x2d237f = 0.5;
     }
-    this.p.yVelocity -= p * _0x130c46 * this.flipMod() * _0x203040 * _0x2d237f * _shipMiniScale;
+    this.p.yVelocity -= p * this._gravityScale() * _0x130c46 * this.flipMod() * _0x203040 * _0x2d237f * _shipMiniScale;
     if (this.p.upKeyDown) {
       this.p.onGround = false;
     }
@@ -4761,7 +4770,7 @@ if (this.p.isFlying || this.p.isUfo) {
       state.upKeyPressed = false;
       state.queuedHold = false;
     }
-    const gravity = 1.916398048 * (state.isMini ? 0.6 : 0.4);
+    const gravity = 1.916398048 * (state.isMini ? 0.6 : 0.4) * this._gravityScale();
     state.yVelocity = this._gdTrunc(state.yVelocity - gravity * dt * this.flipMod());
     if (!state.wasBoosted && !state.gdAccel && !state._slopeBounceActive) {
       state.yVelocity = Math.max(-16, Math.min(16, state.yVelocity));
@@ -4773,7 +4782,7 @@ if (this.p.isFlying || this.p.isUfo) {
     this._rotation = this.slerp2D(this._rotation, aim, Math.min(1, 0.15 * dt));
   }
   _updateBallJump(_0x2fe319) {
-      const _0x144266 = p * 0.6;
+      const _0x144266 = p * 0.6 * this._gravityScale();
       let prioritizeOrb = this._shouldPrioritizeGroundOrbInput();
 
       if (!prioritizeOrb && this.p.upKeyPressed && this.p.canJump) {
@@ -4839,7 +4848,7 @@ if (this.p.isFlying || this.p.isUfo) {
     }
     const c = this._gdSpeedConsts();
     const flip = this.flipMod();
-    const grav = 0.9 * c.grav;
+    const grav = 0.9 * c.grav * this._gravityScale();
     if (this.p.upKeyPressed && this.p.canJump) {
       this.p.upKeyPressed = false;
       this.p.isJumping = true;
@@ -4920,7 +4929,7 @@ if (this.p.isFlying || this.p.isUfo) {
       }
     }
     const _ufoMult = this.p.yVelocity * flip >= 2 * this._gdSpeedConsts().grav ? 1.2 : 0.8;
-    this.p.yVelocity = this._gdTrunc(this.p.yVelocity - flip * _ufoMult * p * _dt * 0.5 / f23);
+    this.p.yVelocity = this._gdTrunc(this.p.yVelocity - flip * _ufoMult * p * this._gravityScale() * _dt * 0.5 / f23);
     if (!this.p.gdAccel) {
       const upNow = Math.max(-12.8 / f23, Math.min(16 / f23, this.p.yVelocity * flip));
       this.p.yVelocity = this._gdTrunc(upNow * flip);
@@ -5218,7 +5227,7 @@ if (this.p.isFlying || this.p.isUfo) {
     if (this.playerIsFalling()) {
       this.p.canJump = false;
     }
-    this.p.yVelocity = this._gdTrunc(this.p.yVelocity - _gravAmt * dt * this.flipMod());
+    this.p.yVelocity = this._gdTrunc(this.p.yVelocity - _gravAmt * this._gravityScale() * dt * this.flipMod());
     if (this.p.gravityFlipped) {
       this.p.yVelocity = Math.min(this.p.yVelocity, 30);
     } else {

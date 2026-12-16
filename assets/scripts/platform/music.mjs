@@ -1,4 +1,4 @@
-import { publicData } from './levels.mjs?v=3'
+import { publicData } from './levels.mjs?v=4'
 import { sheet, input, row, el, button, readLocal } from './controls.mjs?v=3'
 
 function songID(id) {

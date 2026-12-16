@@ -1,4 +1,4 @@
-import { addTreasure } from './rewards.mjs'
+import { addTreasure } from './rewards.mjs?v=2'
 import { readLocal, storeLocal } from './controls.mjs?v=3'
 
 // Main levels use their published star and mana orb awards on first completion.

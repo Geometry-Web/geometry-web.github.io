@@ -86,6 +86,7 @@ class LevelEditor {
     this._editorObjectIds = Object.keys(allObj).map(Number).filter(id => id > 0 && !allObj[id].wdKey);
     this._wdHits = null;
     this._currentBuildCategory = "blocks";
+    this._wdCustomSave = null;
     this._editorPage = 0;
     this._maxPerPage = 12;
     this._isSwipeEnabled = false;
@@ -100,6 +101,15 @@ class LevelEditor {
     this._editorBoxSelectGraphics = null;
     this._currentSelectedObjectIds = [];
     this._editorTab = "build";
+    this._editorView = { grid: true, guides: true, background: true, ground: true };
+    try {
+        const saved = JSON.parse(localStorage.getItem("gd_editorView"));
+        for (const key in this._editorView) {
+            if (typeof saved?.[key] === "boolean") this._editorView[key] = saved[key];
+        }
+    } catch {}
+    this._editorGround = null;
+    this._bg.setVisible(this._editorView.background);
     window.editorSelectedObject = -1;
     this._editorZoom = 1.0;
     this._editorPlaytestActive = false;
@@ -202,10 +212,17 @@ class LevelEditor {
     }, true);
 
     this._createEditorGui();
+    this._resetEditorView();
   }
 
   _setEditorTab(tabId) {
     if (!tabId || this._editorTab === tabId) return;
+    if (tabId === "view") {
+        this._editorSwipeBeforeView = this._isSwipeEnabled;
+        this._isSwipeEnabled = false;
+    } else if (this._editorTab === "view") {
+        this._isSwipeEnabled = this._editorSwipeBeforeView;
+    }
     this._editorTab = tabId;
     this._editorPage = 0;
     this._updateTabVisuals();
@@ -224,8 +241,6 @@ class LevelEditor {
     this._makeBouncyButton(editorSettings, 1.0, () => {this._openEditorLevelSettingsPopup();}, () => !this._editorLevelSettingsPopup);
     this._makeBouncyButton(editorPause, 1.0, () => this._showEditorPauseMenu(true), () => true);
     this._makeBouncyButton(this._deleteButton, 0.9, () => this._deleteSelectedObject(), () => true);
-    WD.gameButton(this,this._editorGui,192-screenWidth,0,"Find",()=>WD.objectPicker(this),110);
-    WD.gameButton(this,this._editorGui,316-screenWidth,0,"Fields",()=>WD.properties(this),120);
     this._initEditorPauseMenu();
 
     this._toolbox = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
@@ -277,7 +292,8 @@ class LevelEditor {
     const tabs = [
         { id: "build", frame: "buildBtnOff.png", x: tabX - tabGapX / 2, y: tabY - tabGapY / 2, dx: 0, dy: 0 },
         { id: "edit", frame: "editBtnOff.png", x: tabX + tabGapX / 2, y: tabY - tabGapY / 2, dx: 5, dy: 0 },
-        { id: "delete", frame: "deleteBtnOff.png", x: tabX - tabGapX / 2, y: tabY + tabGapY / 2, dx: 0, dy: 0 }
+        { id: "delete", frame: "deleteBtnOff.png", x: tabX - tabGapX / 2, y: tabY + tabGapY / 2, dx: 0, dy: 0 },
+        { id: "view", frame: "viewBtnOff.png", x: tabX + tabGapX / 2, y: tabY + tabGapY / 2, dx: 5, dy: 0 }
     ];
 
     this._tabButtons = {};
@@ -285,6 +301,7 @@ class LevelEditor {
         const btn = this.add.image(tab.x + tab.dx, tab.y + tab.dy, "GJ_EditorSheet01", tab.frame).setScale(tabScale).setInteractive();
         this._toolbox.add(btn);
         this._tabButtons[tab.id] = btn;
+        if (tab.id === "view") btn.setName("wd-View");
         this._makeBouncyButton(btn, tabScale, () => {
             this._setEditorTab(tab.id);
         });
@@ -293,9 +310,7 @@ class LevelEditor {
     this._sideButtons = this.add.container(screenWidth - 48, 120).setScrollFactor(0).setDepth(1000);
     this._copyPasteBtn = this.add.image(0, 0, "GJ_GameSheet03", "GJ_duplicateObjectBtn2_001.png").setInteractive().setScale(1);
     this._editObjectBtn = this._addSafeFrameImage(0, 75, "GJ_editObjBtn3_001.png", 1);
-    if (this._editObjectBtn?.setInteractive) this._editObjectBtn.setInteractive();
-    if (this._editObjectBtn?.setAngle) this._editObjectBtn;
-    if (this._editObjectBtn?.setFlipY) this._editObjectBtn;
+    this._editObjectBtn.setName("wd-Edit Object").setInteractive();
 
     this._editGroupBtn = this._addSafeFrameImage(-75, 75, "GJ_groupIDBtn2_001.png", 1);
     if (this._editGroupBtn?.setInteractive) this._editGroupBtn.setInteractive();
@@ -327,7 +342,7 @@ class LevelEditor {
 
     this._makeBouncyButton(this._editObjectBtn, 1, () => {
         this._openSelectedEditorObjectOptions();
-    }, () => this._isSelectedEditorObjectTrigger());
+    }, () => this._getCurrentSelectedEditorObjectIds().length > 0);
 
     if (this._editGroupBtnHit && this._editGroupBtnHit !== this._editGroupBtnVisual) {
         this._makeCompositeBouncyButton(this._editGroupBtnHit, [this._editGroupBtnVisual], 1, () => {
@@ -1222,7 +1237,10 @@ class LevelEditor {
     const worldCenterX = (this._cameraX + centerX) / currentZoom;
     const worldCenterY = (this._cameraY + (screenHeight / 2)) / currentZoom;
     const restoredCameraX = (worldCenterX * restoreZoom) - centerX;
-    const restoredCameraY = (worldCenterY * restoreZoom) - (screenHeight / 2);
+    // When the playtest ends on the floor, keep it above the toolbox.
+    const restoredCameraY = this._cameraY === 0 && savedView
+        ? savedView.cameraY
+        : (worldCenterY * restoreZoom) - (screenHeight / 2);
 
     this._editorPlaytestSavedView = null;
     this._editorPlaytestPauseView = null;
@@ -1248,6 +1266,7 @@ class LevelEditor {
         this._state2._orbActivationConsumedForPress = false;
     }
 
+    WD.motionStep?.(this._level, 0, 0);
     const primaryGravityBefore = !!this._state.gravityFlipped;
     if (!this._state.isFlying && !this._state.isWave && !this._state.isUfo && !this._state.isSwing && this._state.canJump) {
         this._player.updateJump(0);
@@ -1347,7 +1366,7 @@ class LevelEditor {
 
     const subStepDelta = subSteps > 0 ? quantizedDelta / subSteps : 0;
     const verticalDelta = subStepDelta * d;
-    const horizontalDelta = subStepDelta * playerSpeed * d;
+    const forwardStep = subStepDelta * playerSpeed * d;
     const initialY = this._state.y;
     const initialY2 = this._state2.y;
     const previousNoClip = window.noClip;
@@ -1360,11 +1379,13 @@ class LevelEditor {
             this._physicsFrame++;
             this._physicsTick = (this._physicsTick || 0) + 1;
             this._updateEditorPlaytestInput();
+            const horizontalDelta = WD.motionStep?.(this._level, forwardStep, verticalDelta) ?? forwardStep;
+            const sharedInput = this._isDual && this._level._wdEffects?.disable1 ? this._state2 : this._state;
             const dualInputState = {
-                upKeyDown: this._state.upKeyDown,
-                upKeyPressed: this._state.upKeyPressed,
-                queuedHold: this._state.queuedHold,
-                orbActivationConsumedForPress: !!this._state._orbActivationConsumedForPress
+                upKeyDown: sharedInput.upKeyDown,
+                upKeyPressed: sharedInput.upKeyPressed,
+                queuedHold: sharedInput.queuedHold,
+                orbActivationConsumedForPress: !!sharedInput._orbActivationConsumedForPress
             };
             const _bothBallsBefore = this._isDual && this._state.isBall && this._state2.isBall;
             const primaryGravityBefore = !!this._state.gravityFlipped;
@@ -1651,6 +1672,7 @@ class LevelEditor {
     this._level.updateVisibility(this._cameraX);
     this._level.updateObjectDebugIds();
     window.BeastAnim.update(this, deltaTime);
+    WD.renderArea(this._level);
     this._refreshEditorPlaytestGlowVisibility();
 
     if (this._state.isSwing) {
@@ -1754,7 +1776,7 @@ class LevelEditor {
     if (!objectDef) return null;
 
     if (objectDef.wdIcon) return this.add.image(x,y,objectDef.wdIcon).setDisplaySize(52,52);
-    let frameName = objectDef.frame;
+    let frameName = objectDef.editorFrame || objectDef.frame;
 
     if (objectDef.randomFrames && objectDef.randomFrames.length) {
         frameName = objectDef.randomFrames[0];
@@ -2008,6 +2030,7 @@ class LevelEditor {
     if (this._gridContainer) this._gridContainer.destroy();
     if (this._pageDotsContainer) this._pageDotsContainer.destroy();
     if (this._categoryContainer) this._categoryContainer.destroy();
+    this._editorGroundSwatches = null;
 
     const OBJECT_CATEGORIES = [
         { id: "blocks",  icon: "tab1", types: ["solid", "soliddeco", "dblock"] },
@@ -2022,8 +2045,16 @@ class LevelEditor {
 
     this._gridContainer = this.add.container(0, 0);
     this._toolbox.add(this._gridContainer);
+    this._swipeContainer.setVisible(this._editorTab !== "view");
+    if (this._editorTab === "view") {
+        this._leftArrow.setVisible(false).disableInteractive();
+        this._rightArrow.setVisible(false).disableInteractive();
+        this._buildEditorViewControls();
+        return;
+    }
     
-    if (WD.customIds().length) OBJECT_CATEGORIES.push({id:"custom",types:[]});
+    if (WD.customIds().length) OBJECT_CATEGORIES.push({id:"custom",label:"Items",types:[]});
+    OBJECT_CATEGORIES.push({id:"saves",label:"Custom",types:[]});
     const allObjectsData = this._rawEditorObjectDefs ||= allObjects;
     const itemsForGrid = [];
     this._currentBuildCategory = this._currentBuildCategory || "blocks";
@@ -2031,12 +2062,18 @@ class LevelEditor {
     if (this._editorTab === "build") {
         this._categoryContainer = this.add.container(screenWidth / 2, screenHeight - 218);
         this._toolbox.add(this._categoryContainer);
-        const catSpacing = OBJECT_CATEGORIES.length>8 ? 76 : 85;
-        const catStartX = -((OBJECT_CATEGORIES.length - 1) * catSpacing) / 2;
+        const catSpacing = OBJECT_CATEGORIES.length === 10 ? 66 : 76;
+        const catStartX = -365;
         OBJECT_CATEGORIES.forEach((cat, i) => {
             const isSelected = this._currentBuildCategory === cat.id;
-            if (cat.id === "custom") {
-              WD.gameButton(this,this._categoryContainer,catStartX + i*catSpacing+15,0,"Items",()=>{this._currentBuildCategory="custom";this._editorPage=0;this._buildObjectGrid()},97,43);
+            if (cat.label) {
+              const x = cat.id === "saves" ? 280 : 182;
+              const tab = WD.gameButton(this, this._categoryContainer, x, 0, cat.label, () => {
+                this._currentBuildCategory = cat.id;
+                this._editorPage = 0;
+                this._buildObjectGrid();
+              }, cat.id === "saves" ? 102 : 80, 43);
+              if (isSelected) tab.setTint(0xaaaaaa);
               return;
             }
             const btn = this.add.image(catStartX + (i * catSpacing), 0, cat.icon).setInteractive().setScale(0.12).setTint(isSelected ? 0x888888 : 0xffffff).setAlpha(isSelected ? 1 : 0.33);
@@ -2065,7 +2102,9 @@ class LevelEditor {
             return framesToCheck.some(frame => typeof frame === "string" && frame.toLowerCase().includes("slope"));
         };
 
-        const directIds=this._currentBuildCategory==="custom"? WD.customIds():this._currentBuildCategory==="results"?this._wdHits:null;
+        const saves = this._currentBuildCategory === "saves";
+        if (saves) itemsForGrid.push(...WD.customSaveItems(this));
+        const directIds=saves?[]:this._currentBuildCategory==="custom"? WD.customIds():this._currentBuildCategory==="results"?this._wdHits:null;
         for (const i of directIds || this._editorObjectIds) {
             if (i === 749) continue;
             if (this._currentBuildCategory === "orbs" && i === 142 && !WD.showUnlisted()) continue;
@@ -2206,7 +2245,9 @@ class LevelEditor {
         const x = startX + (col * paddingX);
         const y = startY + (row * paddingY);
 
-        if (item.type === "object") {
+        if (item.type === "save") {
+            WD.drawCustomSave(this, item, x, y);
+        } else if (item.type === "object") {
             const btnBg = this.add.image(x, y, "GJ_GameSheet03", "GJ_checkOff_001.png").setScale(1.2).setInteractive();
             btnBg.setName("wd-object-"+(getObjectFromId(item.id)?.wdKey || item.id));
             const icon = this._createEditorObjectButtonPreview(x, y, item.id);
@@ -2326,6 +2367,8 @@ class LevelEditor {
         syncTriggerPosition(this._level?._pulseTriggers);
         syncTriggerPosition(this._level?._spawnTriggers);
         syncTriggerPosition(this._level?._timeWarpTriggers);
+        syncTriggerPosition(this._level?._wdPassive);
+        if (+saveObj.id === 3642) this._editorGridRenderState = null;
     }
 
     const sortTriggers = (list) => {
@@ -2696,16 +2739,16 @@ class LevelEditor {
 
 
   _duplicateSelectedObject() {
-    const selectedObjectIds = this._getCurrentSelectedEditorObjectIds();
-    if (!selectedObjectIds.length) return;
+    const selected = this._getSelectedEditorSaveObjects();
+    if (!selected.length) return;
+    this._insertEditorCopies(JSON.parse(JSON.stringify(selected)));
+    this._buildObjectGrid();
+  }
 
+  _insertEditorCopies(copies) {
     const newObjectIds = [];
 
-    for (const selectedObjectId of selectedObjectIds) {
-        const src = this._getEditorSaveObjectForObjectId(selectedObjectId);
-        if (!src) continue;
-
-        const clone = JSON.parse(JSON.stringify(src));
+    for (const clone of copies) {
         const cloneObjectId = parseInt(clone.id ?? 0, 10);
         if (cloneObjectId === 142 && !this._canPlaceSecretCoin(142)) continue;
         delete clone._eeObjectId;
@@ -2762,7 +2805,8 @@ class LevelEditor {
 
     this._applyEditorLayerFilter?.();
     this._refreshEditorCollisionCaches();
-    this._buildObjectGrid();
+    this._refreshEditorLayerSelectorVisual?.();
+    this._refreshEditorPlaytestGlowVisibility?.();
   }
 
 
@@ -2813,9 +2857,7 @@ class LevelEditor {
   _updateEditorActionButtons() {
     const selectedCount = this._getCurrentSelectedEditorObjectIds ? this._getCurrentSelectedEditorObjectIds().length : (window.editorSelectedObject !== -1 ? 1 : 0);
     const hasSelection = selectedCount > 0;
-    const triggerSelection = selectedCount === 1 && this._isSelectedEditorObjectTrigger();
     const alpha = hasSelection ? 1 : 0.5;
-    const editAlpha = triggerSelection ? 1 : 0.5;
 
     if (this._copyPasteBtn) {
         this._copyPasteBtn.setAlpha(alpha);
@@ -2828,9 +2870,9 @@ class LevelEditor {
     }
 
     if (this._editObjectBtn) {
-        this._editObjectBtn.setAlpha(editAlpha);
+        this._editObjectBtn.setAlpha(alpha);
 
-        if (triggerSelection) {
+        if (hasSelection) {
             this._editObjectBtn.setInteractive();
         } else {
             this._editObjectBtn.disableInteractive();
@@ -2880,28 +2922,120 @@ class LevelEditor {
   }
 
 
+  _resetEditorView() {
+    // Leave a strip of ground above the 200px toolbox and the category row.
+    this._setEditorZoomInstant(1, 0, b(0) - (screenHeight - 320));
+  }
+
+  _buildEditorViewControls() {
+    const panel = this._gridContainer;
+    const cx = screenWidth / 2;
+    const y = screenHeight - 100;
+    const view = this._editorView;
+    const toggle = (x, y, key, label) => {
+        const frame = () => view[key] ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png";
+        const check = this.add.image(x, y, "GJ_GameSheet03", frame()).setScale(0.85).setInteractive().setName("wd-" + label);
+        const text = this.add.bitmapText(x + 32, y, "bigFont", label, 24).setOrigin(0, 0.5);
+        panel.add([check, text]);
+        this._makeBouncyButton(check, 0.85, () => {
+            view[key] = !view[key];
+            check.setTexture("GJ_GameSheet03", frame());
+            this._bg.setVisible(view.background);
+            this._editorGridRenderState = null;
+            this._updateEditorGrid();
+            try { localStorage.setItem("gd_editorView", JSON.stringify(view)); } catch {}
+        });
+    };
+    toggle(cx - 322, y - 38, "grid", "Grid");
+    toggle(cx - 322, y + 38, "guides", "Guides");
+    toggle(cx - 162, y - 38, "ground", "Ground");
+    toggle(cx - 162, y + 38, "background", "Background");
+
+    this._editorGroundSwatches = new Map();
+    for (const [channel, label, offset] of [[1001, "Ground Color", -38], [1009, "Ground 2 Color", 38]]) {
+        const color = this.add.rectangle(cx + 98, y + offset, 44, 44, this._colorManager.getHex(channel))
+            .setStrokeStyle(3, 0x000000);
+        panel.add(color);
+        this._editorGroundSwatches.set(channel, color);
+        WD.gameButton(this, panel, cx + 233, y + offset, label, () => {
+            this._openEditorColorPickerPopup(channel, label);
+        }, 198, 56);
+    }
+    WD.gameButton(this, panel, cx + 461, y - 38, "Reset View", () => this._resetEditorView(), 150, 56);
+    WD.gameButton(this, panel, cx + 461, y + 38, "Clear Trail", () => this._clearEditorPlaytestMarks(), 150, 56);
+  }
+
+  _updateEditorGround(groundLineY, zoom) {
+    // Gameplay creates a pool of world-space images. Two tiled strips cover
+    // the editor viewport at every zoom, even when panned far from the start.
+    const id = window._groundId || "00";
+    if (this._editorGround?.id !== id) {
+        for (const tile of this._editorGround?.layers || []) tile.destroy();
+        const layers = [];
+        for (const suffix of ["", "_2"]) {
+            const key = "groundSquare_" + id + suffix + "_001.png";
+            if (!this.textures.exists(key)) continue;
+            const tile = this.add.tileSprite(0, 0, screenWidth, this.textures.getFrame(key).height, key)
+                .setOrigin(0).setDepth(suffix ? -4 : -5).setScrollFactor(0);
+            tile.channel = suffix ? 1009 : 1001;
+            layers.push(tile);
+        }
+        this._editorGround = { id, layers };
+    }
+    for (const tile of this._editorGround.layers) {
+        if (tile.width !== screenWidth) tile.width = screenWidth;
+        tile.setVisible(this._editorView.ground);
+        tile.setPosition(0, groundLineY).setScale(1, zoom);
+        tile.tileScaleX = zoom;
+        tile.tilePositionX = this._cameraX / zoom;
+        tile.setTint(this._colorManager.getHex(tile.channel));
+    }
+  }
+
   _updateEditorGrid() {
     if (!this._editorGridGraphics) return;
     const g = this._editorGridGraphics;
     const zoom = this._editorZoom || 1.0;
     const floor = this._editorPlaytestActive ? this._level?.getFloorY?.() : null;
     const ceiling = this._editorPlaytestActive ? this._level?.getCeilingY?.() : null;
+    const groundLineY = b(Number.isFinite(floor) ? floor : 0) * zoom - this._cameraY;
+    const view = this._editorView;
     const prev = this._editorGridRenderState;
-    if (prev && prev.g === g && prev.x === this._cameraX && prev.y === this._cameraY && prev.zoom === zoom && prev.w === screenWidth && prev.h === screenHeight && prev.floor === floor && prev.ceiling === ceiling && prev.playtest === this._editorPlaytestActive) return;
+    const unchanged = prev && prev.g === g && prev.x === this._cameraX && prev.y === this._cameraY && prev.zoom === zoom && prev.w === screenWidth && prev.h === screenHeight && prev.floor === floor && prev.ceiling === ceiling && prev.playtest === this._editorPlaytestActive;
+    if (!unchanged || this._editorPlaytestActive || this._editorGround?.id !== window._groundId) {
+        this._updateEditorGround(groundLineY, zoom);
+    }
+    if (unchanged) return;
     this._editorGridRenderState = {g, x: this._cameraX, y: this._cameraY, zoom, w: screenWidth, h: screenHeight, floor, ceiling, playtest: this._editorPlaytestActive};
     g.clear();
-    const gridSize = 60;
-    g.lineStyle(1, 0x000000, 0.4);
-
-    const camX = this._cameraX / zoom;
-    const camY = this._cameraY / zoom;
-    const offsetX = -camX % gridSize;
-    const offsetY = (-camY - 20) % gridSize;
-    for (let x = offsetX; x < screenWidth / zoom + gridSize; x += gridSize) {
-        g.lineBetween(x * zoom, 0, x * zoom, screenHeight);
+    if (view.grid) {
+        const step = 60 * zoom;
+        g.lineStyle(1, 0x000000, 0.4);
+        for (let x = -this._cameraX % step; x < screenWidth; x += step) {
+            g.lineBetween(x, 0, x, screenHeight);
+        }
+        for (let y = (-this._cameraY - 20 * zoom) % step; y < screenHeight; y += step) {
+            g.lineBetween(0, y, screenWidth, y);
+        }
     }
-    for (let y = offsetY; y < screenHeight / zoom + gridSize; y += gridSize) {
-        g.lineBetween(0, y * zoom, screenWidth, y * zoom);
+    if (!view.guides) return;
+    for (const {uid,obj} of this._level?._wdBeatGuides || []) {
+        const r = obj._raw || {};
+        if (+r[102] || !this._level._isTriggerSaveObjectLive(uid)) continue;
+        const bpm = Math.min(1000, Math.max(1, +r[498] || 120));
+        const beats = Math.min(32, Math.max(1, Math.floor(+r[500] || 1)));
+        const speed = getSpeedPixelsPerSecondFromKey(r[501]) * zoom;
+        const dx = 60 * speed / bpm / beats;
+        const origin = 2 * obj.x * zoom - this._cameraX;
+        const end = origin + speed * Math.min(600, Math.max(0, +(r[10] ?? 2)));
+        if (dx <= 0 || end < 0 || origin > screenWidth || !Number.isFinite(origin)) continue;
+        const stride = dx < 2 ? beats : 1;
+        for (let i = Math.max(0,Math.ceil(-origin/dx/stride))*stride; i < 400000; i += stride) {
+            const x = origin + i * dx;
+            if (x > screenWidth || x > end) break;
+            g.lineStyle(2, i % beats ? 0xff8a11 : 0xffff17, 0.8);
+            g.lineBetween(x, 0, x, screenHeight);
+        }
     }
     g.lineStyle(1, 0xffffff, 1);
 
@@ -2909,14 +3043,6 @@ class LevelEditor {
     if (startLineX >= -50 && startLineX <= screenWidth + 50) {
         g.lineBetween(startLineX, 0, startLineX, screenHeight);
     }
-    let worldGroundY = -20 + (60 * 8);
-    if (this._editorPlaytestActive && this._level?.getFloorY) {
-        const floorY = floor;
-        if (floorY !== null && floorY !== undefined && Number.isFinite(floorY)) {
-            worldGroundY = b(floorY);
-        }
-    }
-    const groundLineY = (worldGroundY * zoom) - this._cameraY;
     if (groundLineY >= -50 && groundLineY <= screenHeight + 50) {
         g.lineBetween(0, groundLineY, screenWidth, groundLineY);
     }
@@ -3064,6 +3190,10 @@ class LevelEditor {
 
     const transformedX = (snapX / 2) + 15;
     const transformedY = -(snapY / 2) + 225;
+
+    if (this._currentBuildCategory === "saves") {
+        return WD.run(this, () => WD.placeCustomSave(this, transformedX, transformedY));
+    }
 
     const objId = window.selectedObjId;
     const numericObjectId = parseInt(objId ?? 0, 10);
@@ -3423,15 +3553,20 @@ class LevelEditor {
   }
 
 
-  _makeColorStringEntry(channelId, color) {
-    return [
-        "1", String(color.r),
-        "2", String(color.g),
-        "3", String(color.b),
-        "6", String(channelId),
-        "5", "0",
-        "7", "0"
-    ].join("_");
+  _makeColorStringEntry(channelId, color, original = "") {
+    // A direct RGB edit replaces any copy source but keeps blending,
+    // opacity and unknown properties on imported channels.
+    const parts = original ? original.split("_") : ["5", "0", "7", "1"];
+    const changed = new Map([["1", color.r], ["2", color.g], ["3", color.b], ["6", channelId]]);
+    const seen = new Set();
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+        const key = parts[i];
+        if (changed.has(key)) parts[i + 1] = changed.get(key);
+        if (key === "9") parts[i + 1] = "0";
+        seen.add(key);
+    }
+    for (const [key, value] of changed) if (!seen.has(key)) parts.push(key, value);
+    return parts.join("_");
   }
 
 
@@ -3517,9 +3652,8 @@ class LevelEditor {
         const parsed = this._parseColorStringEntry(entries[i]);
 
         if (parsed.channel === channelId) {
-            entries[i] = this._makeColorStringEntry(channelId, color);
+            entries[i] = this._makeColorStringEntry(channelId, color, entries[i]);
             replaced = true;
-            break;
         }
     }
 
@@ -3530,9 +3664,9 @@ class LevelEditor {
     map["kS38"] = entries.join("|");
 
     if (channelId === 1000) {
-        map["kS29"] = this._makeColorStringEntry(1000, color);
+        map["kS29"] = this._makeColorStringEntry(1000, color, map.kS29);
     } else if (channelId === 1001) {
-        map["kS30"] = this._makeColorStringEntry(1001, color);
+        map["kS30"] = this._makeColorStringEntry(1001, color, map.kS30);
     }
 
     this._editorMapToSettings(map);
@@ -3540,10 +3674,13 @@ class LevelEditor {
     if (this._level) {
         this._level._initialColors = this._level._initialColors || {};
         this._level._initialColors[channelId] = color;
+        delete this._level._initialCopies?.[channelId];
     }
 
     if (this._colorManager && this._colorManager.setInitialColor) {
         this._colorManager.setInitialColor(channelId, color);
+        delete this._colorManager._initialCopies?.[channelId];
+        delete this._colorManager._copies?.[channelId];
     }
 
     const hex = Phaser.Display.Color.GetColor(color.r, color.g, color.b);
@@ -3552,8 +3689,11 @@ class LevelEditor {
         this._bg.setTint(hex);
     }
 
-    if (channelId === 1001 && this._level && this._level.setGroundColor) {
-        this._level.setGroundColor(hex);
+    if (this._editorGround) {
+        for (const tile of this._editorGround.layers) tile.setTint(this._colorManager.getHex(tile.channel));
+        if (this._editorTab === "view") {
+            for (const [id, swatch] of this._editorGroundSwatches) swatch.setFillStyle(this._colorManager.getHex(id));
+        }
     }
   }
 
@@ -5339,16 +5479,6 @@ class LevelEditor {
   }
 
 
-  _isSelectedEditorObjectTrigger() {
-    const selectedObjectIds = this._getCurrentSelectedEditorObjectIds ? this._getCurrentSelectedEditorObjectIds() : [];
-    if (selectedObjectIds.length !== 1) return false;
-    const saveObj = this._getEditorSaveObjectForObjectId(selectedObjectIds[0]);
-    if (!saveObj) return false;
-    const objectDef = getObjectFromId(saveObj.id);
-    return !!(objectDef && (objectDef.type === triggerType || this._isEditorToggleOrbId(saveObj.id)));
-  }
-
-
   _getEditorObjectColor(saveObj, fallbackChannel = 1004) {
     const raw = saveObj?._raw || {};
     return {
@@ -6259,12 +6389,11 @@ class LevelEditor {
   }
 
   _openSelectedEditorObjectOptions() {
+    if (this._getCurrentSelectedEditorObjectIds().length > 1) return WD.properties(this);
     const saveObj = this._getSelectedEditorSaveObject();
     if (!saveObj) return;
 
-    const objectDef = getObjectFromId(saveObj.id);
     const isToggleOrb = this._isEditorToggleOrbId(saveObj.id);
-    if (!objectDef || (objectDef.type !== triggerType && !isToggleOrb)) return;
 
     if (isToggleOrb || this._isEditorToggleTriggerId(saveObj.id)) {
         this._openEditorToggleOptionsPopup(saveObj);
@@ -6279,7 +6408,7 @@ class LevelEditor {
     } else if (this._isEditorTextObjectId(saveObj.id)) {
         this._openEditorTextObjectOptionsPopup(saveObj);
     } else {
-        this._openEditorComingSoonTriggerPopup(saveObj);
+        WD.properties(this);
     }
   }
 
@@ -8167,25 +8296,6 @@ class LevelEditor {
   }
 
 
-  _openEditorComingSoonTriggerPopup(saveObj) {
-    this._closeEditorObjectOptionsPopup();
-
-    const sw = screenWidth;
-    const sh = screenHeight;
-    const panelW = 680;
-    const panelH = 300;
-    const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
-    this._editorObjectOptionsPopup = root;
-
-    root.add(this.add.rectangle(0, 0, sw, sh, 0x000000, 0.45).setOrigin(0).setInteractive());
-    const inner = this.add.container(sw / 2, sh / 2 + 10);
-    root.add(inner);
-    const corner = this.textures.exists("GJ_square01") ? this.textures.get("GJ_square01").source[0].width * 0.325 : 24;
-    inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
-    inner.add(this.add.bitmapText(0, -35, "bigFont", "Coming soon!\n- Lasokar", 34).setOrigin(0.5).setCenterAlign());
-    this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => this._closeEditorObjectOptionsPopup());
-  }
-
   _openEditorLevelSettingsPopup() {
     if (this._editorLevelSettingsPopup) return;
 
@@ -9282,8 +9392,12 @@ LevelEditor.methodNames = [
   "_updateEditorBoxSelect",
   "_finishEditorBoxSelect",
   "_duplicateSelectedObject",
+  "_insertEditorCopies",
   "_deleteSelectedObject",
   "_updateEditorActionButtons",
+  "_resetEditorView",
+  "_buildEditorViewControls",
+  "_updateEditorGround",
   "_updateEditorGrid",
   "_editorAction",
   "_setTeleportExitYOffset",
@@ -9334,7 +9448,6 @@ LevelEditor.methodNames = [
   "_refreshSelectedTextObjectVisual",
   "_getSelectedEditorSaveObject",
   "_getSelectedEditorSaveObjects",
-  "_isSelectedEditorObjectTrigger",
   "_getEditorObjectColor",
   "_setEditorObjectColor",
   "_getEditorColorTriggerTargetChannel",
@@ -9396,7 +9509,6 @@ LevelEditor.methodNames = [
   "_openEditorStartPositionOptionsPopup",
   "_openEditorStartPositionSettingsPopup",
   "_openEditorTextObjectOptionsPopup",
-  "_openEditorComingSoonTriggerPopup",
   "_openEditorLevelSettingsPopup",
   "_initEditorPauseMenu",
   "_showLoadingBuffer",

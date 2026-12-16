@@ -845,7 +845,7 @@ class UIScene extends Phaser.Scene {
         return true;
       } catch (err) {
         console.warn("Failed to start online level", err);
-        this._showServerErrorPopup();
+        this._showServerErrorPopup(err.message);
         return false;
       }
     };
@@ -1981,7 +1981,13 @@ class UIScene extends Phaser.Scene {
           try {
             await _doSearchInner(levelId);
           } catch (err) {
-            this._showServerErrorPopup();
+            // Public metadata can be available even without a downloadable copy.
+            if (!htmlInput.isConnected) return;
+            htmlInput.remove();
+            window.removeEventListener("resize", _repositionInput);
+            this._searchHtmlInput = null;
+            this._searchInputResizeFn = null;
+            this._openOnlineLevelsScene({type:0, str:levelId}, () => this._closeSearchMenu(true));
           } finally {
             _loading = false;
           }
@@ -5829,7 +5835,8 @@ class UIScene extends Phaser.Scene {
     const title = this.add.bitmapText(-105, -26, "goldFont", "Server Error", 30).setOrigin(0, 0.5);
     const body = this.add.text(-105, 14, message || WD.status.message || "Service unavailable", {
       fontFamily: "Arial",
-      fontSize: "18px",
+      fontSize: "17px",
+      wordWrap: {width: 302, useAdvancedWrap:true},
       color: "#ffffff"
     }).setOrigin(0, 0.5);
     box.add([bg, icon, title, body]);
@@ -10487,7 +10494,7 @@ class UIScene extends Phaser.Scene {
         }
       }
     };
-    const _setPage = async (page) => {
+    const _setPage = async (page, refresh = false) => {
       if (_loading) return;
       _loading = true;
       currentPage = page;
@@ -10513,16 +10520,16 @@ class UIScene extends Phaser.Scene {
       nextBtn.setVisible(false);
 
       try {
-        let response = cache[page];
+        let {response, meta = {}} = cache[page] || {};
         if (!response) {
-          response = await WD.publicData("/getGJLevels21.php",{page,...params},true);
+          response = await WD.publicData("/getGJLevels21.php",{page,...params},refresh,meta);
           if (!spinSprite.scene || this._onlineLevelsOverlay !== shell.overlay) return;
           if (Object.keys(cache).length >= 12) {
             const evict = Object.keys(cache)[0];
             delete cache[evict];
             delete _processedCache[evict];
           }
-          cache[page] = response;
+          cache[page] = {response, meta};
         }
         spinSprite.setVisible(false);
         refreshBtn.setVisible(true);
@@ -10553,7 +10560,7 @@ class UIScene extends Phaser.Scene {
         const count = parseInt(pageInfo[2]) || 10;
         const start = offset + 1;
         const end = Math.min(total,offset + levelStrs.length);
-        pageLbl.setText((WD.status.message.includes("Saved results") ? "Saved • " : "") + `${start} to ${end} of ${total}`);
+        pageLbl.setText((meta.saved ? "Saved • " : "") + `${start} to ${end} of ${total}`);
         const maxPages = Math.ceil(total / count);
         _knownMaxPages = Math.max(1, maxPages);
         const hasNextPage = (page + 1) < maxPages;
@@ -10625,6 +10632,7 @@ class UIScene extends Phaser.Scene {
         if (!spinSprite.scene || this._onlineLevelsOverlay !== shell.overlay) return;
         spinSprite.setVisible(false);
         refreshBtn.setVisible(true);
+        prevBtn.setVisible(page > 0);
         this._showServerErrorPopup(err.message);
       }
       _loading = false;
@@ -10633,7 +10641,7 @@ class UIScene extends Phaser.Scene {
     nextBtn.removeAllListeners("pointerup");
     prevBtn.on("pointerup", () => { if (!_loading && currentPage > 0) _setPage(currentPage - 1); });
     nextBtn.on("pointerup", () => { if (!_loading) _setPage(currentPage + 1); });
-    this._makeBouncyButton(refreshBtn, 1, () => { delete cache[currentPage]; delete _processedCache[currentPage]; _setPage(currentPage); });
+    this._makeBouncyButton(refreshBtn, 1, () => { delete cache[currentPage]; delete _processedCache[currentPage]; _setPage(currentPage, true); });
     const _onWheel = (pointer, gameObjects, deltaX, deltaY) => {
       if (pointer.x < listLeft || pointer.x > listLeft + panelW) return;
       if (pointer.y < listTop || pointer.y > listTop + panelH) return;

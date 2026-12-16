@@ -949,6 +949,9 @@ window.LevelObject = class LevelObject {
     this._spawnTriggers = [];
     this._spawnTriggerIdx = 0;
     this._activeSpawnDelays = [];
+    this._spawnClock = 0;
+    this._spawnGroups = null;
+    this._spawnedColumns = new Set();
     this._colorChannelSprites = {};
     this._ground2Tint = 0xffffff;
     this._groupSprites = {};
@@ -1303,11 +1306,6 @@ window.LevelObject = class LevelObject {
     };
   }
 
-  _triggerHasGroup(trigger, groupId) {
-    const target = parseInt(groupId ?? 0, 10);
-    return target > 0 && Array.isArray(trigger?.groups) && trigger.groups.includes(target);
-  }
-
   resetTimeWarpTriggers() {
     WD.resetEffects(this);
     this._timeWarp = 1;
@@ -1336,6 +1334,7 @@ window.LevelObject = class LevelObject {
   }
 
   stepCameraZoom(dt){
+    if (this._wdPassive?.length) this._wdEffects ??= { values:{}, transitions:{} };
     if (this._wdEffects) WD.stepEffects(this, dt);
     const z=this._zoomStep;
     if(!z)return;
@@ -2847,9 +2846,21 @@ window.LevelObject = class LevelObject {
         ...triggerBase, cx: levelObj.x*2, cy: b(levelObj.y*2)
       });
     }
+    if (+triggerId === 3642 && window.isEditor) {
+      (this._wdBeatGuides ||= []).push({uid:linkedObjectId,obj:levelObj});
+      scene._editorGridRenderState = null;
+    }
+    if (WD.passiveTriggers.has(+triggerId)) {
+      const raw = levelObj._raw || {};
+      const scale = Math.abs(+raw[32] || +levelObj.scale || 1);
+      (this._wdPassive ||= []).push({ ...triggerBase, effectId:+triggerId, raw, _eeGroups:triggerBase.groups,
+        x:levelObj.x*2, y:levelObj.y*2, scale:Math.abs(+raw[128] || scale),
+        halfX:30*Math.abs(+raw[128] || scale), halfY:30*Math.abs(+raw[129] || scale) });
+    }
     if (Number(triggerId) === 1935 || Number(triggerId) === 1913 || WD.extraTriggers.has(+triggerId)) {
-      this._timeWarpTriggers.push({ ...triggerBase, effectId: WD.extraTriggers.has(+triggerId) ? +triggerId : null, zoom: Number(triggerId)===1913, x: levelObj.x * 2, y: levelObj.y * 2,
-        touchTriggered: String(levelObj._raw?.[11]) === "1", raw: levelObj._raw || {} });
+      const onLoad = +triggerId === 3613 || +triggerId === 3662;
+      this._timeWarpTriggers.push({ ...triggerBase, spawnTriggered: !onLoad && triggerBase.spawnTriggered, effectId: WD.extraTriggers.has(+triggerId) ? +triggerId : null, zoom: Number(triggerId)===1913, x: onLoad ? -10000000 : levelObj.x * 2, y: levelObj.y * 2,
+        touchTriggered: !onLoad && String(levelObj._raw?.[11]) === "1", raw: levelObj._raw || {} });
     }
 
     if (triggerId === 29 || triggerId === 30) {
@@ -2983,6 +2994,7 @@ window.LevelObject = class LevelObject {
         y: levelObj.y * 2,
         touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
         targetGroup: parseInt(_raw[51] ?? 0, 10),
+        spawnOrdered: Number(_raw[441]) === 1,
         delay: Math.max(0, parseFloat(_raw[63] ?? 0) || 0),
         randomDelay: Math.max(0, parseFloat(_raw[556] ?? _raw["556"] ?? 0) || 0)
       });
@@ -4258,7 +4270,11 @@ window.LevelObject = class LevelObject {
 }
 
   *_spawnLevelObjects(_0x35f1ae) {
+    this._spawnGroups = null;
     const unknownObjectIds = new Set();
+    this._wdBeatGuides = [];
+    this._wdPassive = [];
+    this._wdKeep = null;
     this._wdGuides?.clear();
     this._wdHidden?.clear();
     this._invisibleBlockEntries.length = 0;
@@ -5767,19 +5783,19 @@ window.LevelObject = class LevelObject {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
     const targetGroup = parseInt(trig.targetGroup ?? 0, 10);
     if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
+    const group = this._getSpawnGroup(targetGroup);
+    if (!group) return;
+    const columns = trig.spawnOrdered ? this._orderedSpawnColumns(group) : group.simultaneous;
     const baseDelay = Math.max(0, Number(trig.delay) || 0);
     const randomDelay = Math.max(0, Number(trig.randomDelay) || 0);
     const randomizedDelay = randomDelay > 0
       ? Math.max(0, baseDelay + ((Math.random() * 2) - 1) * randomDelay)
       : baseDelay;
+    const start = (this._spawnDue ?? this._spawnClock) + randomizedDelay;
     for (const pending of this._activeSpawnDelays) {
-      if (pending.targetGroup === targetGroup && Math.abs((pending.delay - pending.elapsed) - randomizedDelay) < 1e-6) return;
+      if (pending.columns === columns && !pending.next && Math.abs(pending.start - start) < 1e-6) return;
     }
-    this._activeSpawnDelays.push({
-      targetGroup,
-      delay: randomizedDelay,
-      elapsed: 0
-    });
+    this._activeSpawnDelays.push({ targetGroup, columns, start, next: 0 });
   }
 
   checkSpawnTriggers(playerX) {
@@ -5791,42 +5807,91 @@ window.LevelObject = class LevelObject {
     }
   }
 
-  _activateSpawnedGroup(groupId, colorManager) {
-    const targetGroup = parseInt(groupId ?? 0, 10);
-    if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
-
-    const spawnMatches = (list) => (Array.isArray(list) ? list : [])
-      .filter(trig => trig && trig.spawnTriggered && this._triggerHasGroup(trig, targetGroup) && !this._isTriggerToggledOff(trig) && this._isTriggerSaveObjectLive(trig.uid));
-
-    for (const trig of spawnMatches(this._colorTriggers)) {
-      if (colorManager && typeof colorManager.triggerColor === "function") {
-        colorManager.triggerColor(trig.index, trig.color, trig.duration, trig.copy, trig.opacity);
+  _getSpawnGroup(groupId) {
+    if (this._spawnGroups) return this._spawnGroups.get(groupId);
+    // Index once in dispatch order. Toggle state and deleted editor objects
+    // are still checked when each trigger actually fires.
+    const groups = new Map();
+    const add = (list, run) => {
+      for (const trig of list || EMPTY_TRIGGER_LIST) {
+        if (!trig?.spawnTriggered) continue;
+        for (const id of trig.groups || EMPTY_TRIGGER_LIST) {
+          let group = groups.get(id);
+          if (!group) {
+            group = { left: Infinity, simultaneous: [{ offset: 0, actions: [] }] };
+            groups.set(id, group);
+          }
+          group.left = Math.min(group.left, trig.x);
+          group.simultaneous[0].actions.push({ trig, run });
+        }
       }
+    };
+    add(this._colorTriggers, (trig, colorManager) => {
+      colorManager?.triggerColor?.(trig.index, trig.color, trig.duration, trig.copy, trig.opacity);
       this.setChannelBlending(trig.index, !!trig.blending);
-    }
-    for (const trig of spawnMatches(this._enterEffectTriggers)) {
+    });
+    add(this._enterEffectTriggers, trig => {
       this._activeEnterEffect = trig.effect;
       this._activeExitEffect = trig.effect;
+    });
+    add(this._moveTriggers, this._startMoveTriggerTween);
+    add(this._alphaTriggers, this._startAlphaTriggerTween);
+    add(this._rotateTriggers, this._startRotateTriggerTween);
+    add(this._stopTriggers, this._executeStopTrigger);
+    add(this._followPlayerYTriggers, this._startFollowPlayerYTween);
+    add(this._followTriggers, this._startFollowTriggerTween);
+    add(this._toggleTriggers, this._executeToggleTrigger);
+    add(this._animationTriggers, this._executeAnimationTrigger);
+    add(this._shakeTriggers, this._executeShakeTrigger);
+    add(this._playerVisTriggers, trig => { this.playerHidden = trig.hide; });
+    add(this._pulseTriggers, this._startPulseTrigger);
+    add(this._timeWarpTriggers, this._executeTimeWarpTrigger);
+    add(this._spawnTriggers, this._queueSpawnTrigger);
+    add(this._onDeathTriggers, this._armOnDeathTrigger);
+    add(this._touchTriggers, this._armTouchTrigger);
+    add(this._pickupTriggers, this._executePickupTrigger);
+    add(this._countTriggers, this._armCountTrigger);
+    add(this._instantCountTriggers, this._executeInstantCountTrigger);
+    add(this._collisionTriggers, this._armCollisionTrigger);
+
+    // An unsupported action can still be the start of an ordered sequence.
+    // Ignoring it turns some delayed repeats into immediate self-spawns.
+    const source = window.isEditor ? window.levelObjects : this._sourceLevelObjects;
+    for (const obj of source || EMPTY_TRIGGER_LIST) {
+      if (!this._isTriggerSpawnTriggered(obj) || !Number.isFinite(obj.x)) continue;
+      for (const id of this._getLevelObjectGroupIds(obj)) {
+        const group = groups.get(id);
+        if (group) group.left = Math.min(group.left, obj.x * GD_UNIT_TO_PIXELS);
+      }
     }
-    for (const trig of spawnMatches(this._moveTriggers)) this._startMoveTriggerTween(trig);
-    for (const trig of spawnMatches(this._alphaTriggers)) this._startAlphaTriggerTween(trig);
-    for (const trig of spawnMatches(this._rotateTriggers)) this._startRotateTriggerTween(trig);
-    for (const trig of spawnMatches(this._stopTriggers)) this._executeStopTrigger(trig);
-    for (const trig of spawnMatches(this._followPlayerYTriggers)) this._startFollowPlayerYTween(trig);
-    for (const trig of spawnMatches(this._followTriggers)) this._startFollowTriggerTween(trig);
-    for (const trig of spawnMatches(this._toggleTriggers)) this._executeToggleTrigger(trig);
-    for (const trig of spawnMatches(this._animationTriggers)) this._executeAnimationTrigger(trig);
-    for (const trig of spawnMatches(this._shakeTriggers)) this._executeShakeTrigger(trig);
-    for (const trig of spawnMatches(this._playerVisTriggers)) this.playerHidden = trig.hide;
-    for (const trig of spawnMatches(this._pulseTriggers)) this._startPulseTrigger(trig);
-    for (const trig of spawnMatches(this._timeWarpTriggers)) this._executeTimeWarpTrigger(trig);
-    for (const trig of spawnMatches(this._spawnTriggers)) this._queueSpawnTrigger(trig);
-    for (const trig of spawnMatches(this._onDeathTriggers)) this._armOnDeathTrigger(trig);
-    for (const trig of spawnMatches(this._touchTriggers)) this._armTouchTrigger(trig);
-    for (const trig of spawnMatches(this._pickupTriggers)) this._executePickupTrigger(trig, colorManager);
-    for (const trig of spawnMatches(this._countTriggers)) this._armCountTrigger(trig, colorManager);
-    for (const trig of spawnMatches(this._instantCountTriggers)) this._executeInstantCountTrigger(trig, colorManager);
-    for (const trig of spawnMatches(this._collisionTriggers)) this._armCollisionTrigger(trig);
+    this._spawnGroups = groups;
+    return groups.get(groupId);
+  }
+
+  _orderedSpawnColumns(group) {
+    if (group.ordered) return group.ordered;
+    const columns = [];
+    const actions = group.simultaneous[0].actions.slice().sort((a, b) => a.trig.x - b.trig.x);
+    for (const entry of actions) {
+      const offset = (entry.trig.x - group.left) / GD_SPEED_PIXELS_PER_SECOND.ONE_TIMES;
+      if (columns.at(-1)?.offset !== offset) columns.push({ offset, actions: [] });
+      columns.at(-1).actions.push(entry);
+    }
+    return group.ordered = columns;
+  }
+
+  _activateSpawnedGroup(groupId, colorManager, column) {
+    const group = this._getSpawnGroup(Number(groupId));
+    if (!group || group.running) return;
+    group.running = true;
+    try {
+      for (const { trig, run } of (column || group.simultaneous[0]).actions) {
+        if (this._isTriggerToggledOff(trig) || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+        run.call(this, trig, colorManager);
+      }
+    } finally {
+      group.running = false;
+    }
   }
 
   checkTouchSpawnTriggers(playerX, playerY) {
@@ -5849,25 +5914,29 @@ window.LevelObject = class LevelObject {
   }
 
   stepSpawnTriggers(dt, colorManager) {
+    this._spawnClock += dt;
+    const pending = this._activeSpawnDelays;
+    if (!pending.length) return;
+    // A zero-delay cycle can revisit a column in the same physics tick.
+    // Dispatch it once. Positive-delay repeats keep their original time base.
+    this._spawnedColumns.clear();
     let i = 0;
-    let guard = 0;
-    while (i < this._activeSpawnDelays.length && guard++ < 256) {
-      const item = this._activeSpawnDelays[i];
-      item.elapsed += dt;
-      if (item.elapsed >= item.delay) {
-        this._activeSpawnDelays.splice(i, 1);
-        this._activateSpawnedGroup(item.targetGroup, colorManager);
-      } else {
+    while (i < pending.length && this._spawnedColumns.size < 256) {
+      const item = pending[i];
+      const column = item.columns[item.next];
+      const due = item.start + column.offset;
+      if (due > this._spawnClock + 1e-9) {
         i++;
+        continue;
       }
-      if (i >= this._activeSpawnDelays.length) {
-        for (let k = 0; k < this._activeSpawnDelays.length; k++) {
-          const pending = this._activeSpawnDelays[k];
-          if (pending && pending.delay <= pending.elapsed) {
-            i = 0;
-            break;
-          }
-        }
+      if (++item.next === item.columns.length) pending.splice(i, 1);
+      if (this._spawnedColumns.has(column)) continue;
+      this._spawnedColumns.add(column);
+      this._spawnDue = due;
+      try {
+        this._activateSpawnedGroup(item.targetGroup, colorManager, column);
+      } finally {
+        this._spawnDue = null;
       }
     }
   }
@@ -5875,6 +5944,9 @@ window.LevelObject = class LevelObject {
   resetSpawnTriggers() {
     this._spawnTriggerIdx = 0;
     this._activeSpawnDelays = [];
+    this._spawnClock = 0;
+    this._spawnedColumns.clear();
+    if (window.isEditor) this._spawnGroups = null;
     this._touchSpawnTriggerActivated = new Set();
   }
 
@@ -6758,7 +6830,7 @@ window.LevelObject = class LevelObject {
   resetPickupTriggers() {
     this._pickupTriggerIdx = 0;
     this._touchPickupTriggerActivated = new Set();
-    this._itemCounts = {};
+    this._itemCounts = WD.resetCounts(this);
   }
 
   _armCountTrigger(trig, colorManager) {

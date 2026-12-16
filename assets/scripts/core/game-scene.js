@@ -2,12 +2,28 @@ window._kbDown = new Set();
 window._kbHandlers = {};
 window._kbSuspended = false;
 
+// Keep physical keys independent so releasing one of two held aliases
+// doesn't cancel the other. The editor still reads the original key codes.
+window.kbDirectionDown = (direction) => {
+  if (window._kbSuspended) return false;
+  const held = window._kbDown;
+  if (direction === "left") return held.has("ArrowLeft") || held.has("KeyA");
+  if (direction === "right") return held.has("ArrowRight") || held.has("KeyD");
+  return false;
+};
+
+// Share one binding slot for W and Up, including on saved four-key profiles.
+function jumpAlias(code) {
+  return code === "KeyW" ? "ArrowUp" : code === "ArrowUp" ? "KeyW" : null;
+}
+
 window.kbIsDown = (action) => {
   if (window._kbSuspended) return false;
   const keys = window.keybinds && window.keybinds[action];
   if (!keys) return false;
   for (const code of keys) {
     if (window._kbDown.has(code)) return true;
+    if (action === "jump" && window._kbDown.has(jumpAlias(code))) return true;
   }
   return false;
 };
@@ -60,14 +76,17 @@ window.kbFromLegacy = (name) => {
 (function installKeyTracker() {
   if (window._kbTrackerInstalled) return;
   window._kbTrackerInstalled = true;
+  const editing = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+  const clearHeld = () => window._kbDown.clear();
   window.addEventListener("keydown", (e) => {
-    window._kbDown.add(e.code);
-    if (window._kbSuspended || !window.keybinds) return;
-    const t = document.activeElement;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (window._kbSuspended || !window.keybinds || e.isComposing || editing(e.target) || editing(document.activeElement)) return;
     if ((e.ctrlKey || e.metaKey) && !/^(Control|Meta)/.test(e.code)) return;
+    if (e.repeat && !window._kbDown.has(e.code)) return;
+    window._kbDown.add(e.code);
+    if (e.code === "ArrowLeft" || e.code === "ArrowRight") e.preventDefault();
     for (const action in window.keybinds) {
-      if (!window.keybinds[action].includes(e.code)) continue;
+      const keys = window.keybinds[action];
+      if (!keys.includes(e.code) && !(action === "jump" && keys.includes(jumpAlias(e.code)))) continue;
       e.preventDefault();
       const h = window._kbHandlers[action];
       if (h && (!e.repeat || h.allowRepeat)) h.fn(e);
@@ -75,8 +94,15 @@ window.kbFromLegacy = (name) => {
   });
   window.addEventListener("keyup", (e) => {
     window._kbDown.delete(e.code);
+  }, true);
+  window.addEventListener("focusin", (e) => {
+    if (editing(e.target)) clearHeld();
+  }, true);
+  window.addEventListener("blur", clearHeld);
+  window.addEventListener("pagehide", clearHeld);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearHeld();
   });
-  window.addEventListener("blur", () => window._kbDown.clear());
 })();
 
 class PracticeMode {
@@ -698,10 +724,7 @@ class GameScene extends UIScene {
     this._reduceMenuMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this._createMenuUI();
     this._spaceWasDown = false;
-    this._leftKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT);
-    this._rightKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT);
-    this._aKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
-    this._dKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
+    this._arrowWasDown = false;
 
     this._startPosIndex = -1;
 
@@ -994,6 +1017,9 @@ class GameScene extends UIScene {
   }
   _pauseGame() {
     if (!this._paused && !this._menuActive && !this._slideIn && !this._levelWon) {
+      window._kbDown.clear();
+      if (this._spaceWasDown) this._releaseButton();
+      this._spaceWasDown = false;
       this._paused = true;
       this._pauseBtn.setVisible(false);
       this._audio.pauseMusic();
@@ -1017,6 +1043,8 @@ class GameScene extends UIScene {
   }
   _resumeGame(resumeAudio = true) {
     if (this._paused) {
+      window._kbDown.clear();
+      this._spaceWasDown = false;
       this._setParticleTimeScale(1);
       this._player?.setDeathAnimationPaused?.(false);
       this._player2?.setDeathAnimationPaused?.(false);
@@ -1432,6 +1460,8 @@ class GameScene extends UIScene {
         this._state2.queuedHold = true;
         this._state2._orbActivationConsumedForPress = false;
       }
+      // A touch block can claim this press before an immediate ground jump.
+      WD.motionStep?.(this._level, 0, 0);
       const _dualImmediateBeforeGravity = !!this._state.gravityFlipped;
       let _primaryImmediateJumped = false;
       if (!this._state.isFlying && !this._state.isWave && !this._state.isUfo && !this._state.isSwing && this._state.canJump) {
@@ -2314,6 +2344,7 @@ class GameScene extends UIScene {
     }
     if (this._paused) {
       if (!this._updateLogPopup && window.kbIsDown("jump") && !this._spaceWasDown && !this._settingsPopup && !this._vaultOverlayObjects && !this._secretVaultOverlayObjects) {
+        this._spaceWasDown = true;
         setTimeout(() => {
           this._resumeGame();
         }, 75);
@@ -2365,8 +2396,8 @@ class GameScene extends UIScene {
         this._openLevelSelect();
         return;
       }
-      const _arrowLeft = this._leftKey.isDown || this._aKey.isDown;
-      const _arrowRight = this._rightKey.isDown || this._dKey.isDown;
+      const _arrowLeft = window.kbDirectionDown("left");
+      const _arrowRight = window.kbDirectionDown("right");
       if (!_anyOverlayOpen && (_arrowLeft || _arrowRight) && !this._arrowWasDown) {
         if (this._levelSelectOverlay) {
           if (_arrowLeft) window.leftbuttoncallback();
@@ -2413,6 +2444,7 @@ class GameScene extends UIScene {
       this._level.setGroundColor(this._colorManager.getHex(gs));
       this._level.setGround2Color?.(this._colorManager.getHex(1009));
       this._level.applyEnterEffects(this._cameraX);
+      window.WD?.renderArea?.(this._level);
       this._level.updateObjectDebugIds();
       this._updateBackground();
       this._level.stepGroundAnimation(deltaTime / 1000);
@@ -2689,7 +2721,8 @@ class GameScene extends UIScene {
     }
     let subStepDelta = subSteps > 0 ? quantizedDelta / subSteps : 0;
     let verticalDelta = subStepDelta * d;
-    let horizontalDelta = subStepDelta * playerSpeed * d;
+    const forwardStep = subStepDelta * playerSpeed * d;
+    let horizontalDelta = forwardStep;
     const initialY = this._state.y;
     const initialY2 = this._state2.y;
     for (let i = 0; i < subSteps; i++) {
@@ -2700,17 +2733,19 @@ class GameScene extends UIScene {
       if (this._macroBot?.playing) {
         this._macroBot.step(this._physicsFrame);
       }
+      const forward = this._tower ? WD.towerMove(this, subStepDelta * playerSpeed * d, subStepDelta / 60) : forwardStep;
+      horizontalDelta = WD.motionStep?.(this._level, forward, verticalDelta) ?? forward;
       const _dualInputState = this._dualInputScratch || (this._dualInputScratch = {});
-      _dualInputState.upKeyDown = this._state.upKeyDown;
-      _dualInputState.upKeyPressed = this._state.upKeyPressed;
-      _dualInputState.queuedHold = this._state.queuedHold;
-      _dualInputState.orbActivationConsumedForPress = !!this._state._orbActivationConsumedForPress;
+      const sharedInput = this._isDual && this._level._wdEffects?.disable1 ? this._state2 : this._state;
+      _dualInputState.upKeyDown = sharedInput.upKeyDown;
+      _dualInputState.upKeyPressed = sharedInput.upKeyPressed;
+      _dualInputState.queuedHold = sharedInput.queuedHold;
+      _dualInputState.orbActivationConsumedForPress = !!sharedInput._orbActivationConsumedForPress;
       const _bothBallsBefore = this._isDual && this._state.isBall && this._state2.isBall;
       const _primaryGravityBefore = !!this._state.gravityFlipped;
       const _primarySharedBefore = this._getDualSharedSignature(this._state);
       this._player.updateJump(verticalDelta);
       this._state.y += this._state.yVelocity * verticalDelta;
-      if (this._tower) horizontalDelta = WD.towerMove(this,subStepDelta*playerSpeed*d,subStepDelta/60);
       this._playerWorldX += horizontalDelta;
       this._player.checkCollisions(this._playerWorldX - centerX);
       const _primaryGravityChanged = this._isDual && !!this._state.gravityFlipped !== _primaryGravityBefore;
@@ -3027,6 +3062,7 @@ class GameScene extends UIScene {
     this._level.setGround2Color?.(this._colorManager.getHex(1009));
     this._level.updateObjectDebugIds();
     this._level.applyEnterEffects(this._cameraX);
+    window.WD?.renderArea?.(this._level);
     window.BeastAnim.update(this, deltaTime);
     this._glitterCenterX = this._cameraX + screenWidth / 2;
     this._glitterCenterY = T - this._cameraY;
