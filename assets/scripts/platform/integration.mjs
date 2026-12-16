@@ -1,4 +1,4 @@
-import * as tower from './tower.mjs?v=2'
+import * as tower from './tower.mjs?v=3'
 import { creatorDoors } from './rewards.mjs'
 import { loadFiles } from './mod-loader.mjs?v=5'
 import { convertMod } from './converter.mjs?v=5'

@@ -163,7 +163,7 @@ class UIScene extends Phaser.Scene {
 
       this._creatorOverlayObjects = [overlay, blocker, cornerTL, cornerBL, backBtn];
 
-      const actions = ["create","saved","highscore","challenge","daily","weekly","event","gauntlets","featured","lists","paths","mapPacks","search"];
+      const actions = ["create","saved","highscore","challenge","versus","map","daily","weekly","event","gauntlets","featured","lists","paths","mapPacks","search"];
       const menuButtons = actions.map(name => "GJ_" + name + "Btn_001.png");
       const cols = 5;
       const btnScale = Math.min(0.80, (sw - 300) / (209 * 5));
@@ -172,12 +172,12 @@ class UIScene extends Phaser.Scene {
       const gapY = 18;
       WD.creatorDoors(this,sw,sh);
       const rows = Math.ceil(menuButtons.length / cols);
+      const gridStartX = sw / 2 - (cols - 1) * (btnSize + gapX) / 2;
       const gridH = rows * btnSize + (rows - 1) * gapY;
       const gridStartY = sh / 2 - gridH / 2 + btnSize / 2;
       menuButtons.forEach((frame, idx) => {
-        const row = idx < 4 ? 0 : idx < 8 ? 1 : 2;
-        const col = idx - row * 4;
-        const gridStartX = sw / 2 - ((row === 2 ? cols : cols - 1) - 1) * (btnSize + gapX) / 2;
+        const row = Math.floor(idx / cols);
+        const col = idx % cols;
         const bx = gridStartX + col * (btnSize + gapX);
         const by = gridStartY + row * (btnSize + gapY);
         const btn = this.add.image(bx, by, "GJ_GameSheet04", frame).setName("wd-" + actions[idx])
@@ -189,7 +189,9 @@ class UIScene extends Phaser.Scene {
         const isDailyButton = frame === "GJ_dailyBtn_001.png";
         const isWeeklyButton = frame === "GJ_weeklyBtn_001.png";
         const isEventButton = frame === "GJ_eventBtn_001.png";
-        if (isDailyButton) {
+        if (actions[idx] === "versus" || actions[idx] === "map") {
+          this._applyLockedGray(btn);
+        } else if (isDailyButton) {
           btn.setInteractive();
           this._makeBouncyButton(btn, btnScale, () => this._buildDailyLevelPopup(), () => this._creatorMenuOpen && !this._dailyLevelPopup);
         } else if (isWeeklyButton) {
@@ -3829,14 +3831,16 @@ class UIScene extends Phaser.Scene {
  const sh = screenHeight;
  const cx = sw / 2;
  const cy = sh / 2;
- let { bgHex, groundHex } = WD.isTower(window.currentlevel[2]) ? {bgHex:0x6c3ab2,groundHex:0x381c6c} : this._parseLevelColors(window.currentlevel[2]);
- const drawOverlay = (gfx, colorHex, isEveryEnd = false) => {
+ const towerColors = { bgHex: 0x262c33, groundHex: 0x161a1f };
+ const returningToTower = WD.isTower(window.currentlevel[2]);
+ const { bgHex, groundHex } = returningToTower ? towerColors : this._parseLevelColors(window.currentlevel[2]);
+ const drawOverlay = (gfx, colorHex, isEveryEnd, towerPage) => {
  gfx.clear();
  const rRaw = (colorHex >> 16) & 0xff;
  const gRaw = (colorHex >> 8) & 0xff;
  const bRaw = colorHex & 0xff;
  const topMul = isEveryEnd ? 0.48 : 0.92;
- const botMul = isEveryEnd ? 0.18 : 0.52;
+ const botMul = isEveryEnd ? 0.18 : towerPage ? 0.60 : 0.52;
  const steps = 60;
  for (let i = 0; i < steps; i++) {
  const t = i / (steps - 1);
@@ -3858,7 +3862,7 @@ class UIScene extends Phaser.Scene {
  const getLevelCoinRequirement = (levelId) => levelCoinRequirements[levelId] || 0;
  this._fadeThroughBlack();
  const overlay = this.add.graphics().setScrollFactor(0).setDepth(150);
- drawOverlay(overlay, bgHex, isEveryEnd(window.currentlevel[2]));
+ drawOverlay(overlay, bgHex, isEveryEnd(window.currentlevel[2]), returningToTower);
  this._levelSelectOverlay = overlay;
  const tableBottom = this.add.image(cx, - 1, "GJ_GameSheet03", "GJ_topBar_001.png").setScrollFactor(0).setDepth(152).setOrigin(0.5, 0);
  const groundY = sh + 160;
@@ -3935,19 +3939,26 @@ class UIScene extends Phaser.Scene {
  const allLevels = window.allLevels || [];
  const _hiddenLevels = ["level_67"];
  const visibleLevels = allLevels.filter(level => !(level && _hiddenLevels.includes(level[2])));
- const pageCount = visibleLevels.length + 1;
+ const pageCount = visibleLevels.length + 2;
  let currentPageIndex = visibleLevels.findIndex(l => l[2] === window.currentlevel[2]);
- if (WD.isTower(window.currentlevel[2])) currentPageIndex = visibleLevels.length;
+ if (returningToTower) currentPageIndex = visibleLevels.length;
  if (currentPageIndex < 0) currentPageIndex = 0;
- const isTowerPage = () => currentPageIndex >= visibleLevels.length;
+ const isTowerPage = () => currentPageIndex === visibleLevels.length;
+ const isComingSoonPage = () => currentPageIndex === visibleLevels.length + 1;
+ const isSpecialPage = () => currentPageIndex >= visibleLevels.length;
  const getPageLevel = () => {
- if (isTowerPage()) return visibleLevels[visibleLevels.length - 1] || window.currentlevel || [];
+ if (isSpecialPage()) return visibleLevels[visibleLevels.length - 1] || window.currentlevel || [];
  return visibleLevels[currentPageIndex] || window.currentlevel || [];
  };
+ const levelDecor = [tableBottom, ...staticGroundTiles, ...staticGround2Tiles, staticFloorLine, cornerBL, cornerBR, downloadsoundtrack, soundtrackHitbox];
  const applyCurrentPage = () => {
  this._levelSelectIsTowerPage = isTowerPage();
- infoBtn.setVisible(!isTowerPage());
- if (!isTowerPage() && visibleLevels[currentPageIndex]) {
+ this._levelSelectIsComingSoonPage = isComingSoonPage();
+ infoBtn.setVisible(!isSpecialPage());
+ infoBtn.input.enabled = !isSpecialPage();
+ for (const obj of levelDecor) obj.setVisible(!isTowerPage());
+ soundtrackHitbox.input.enabled = !isTowerPage();
+ if (!isSpecialPage() && visibleLevels[currentPageIndex]) {
  window.currentlevel = [...visibleLevels[currentPageIndex]];
  }
  };
@@ -3989,7 +4000,7 @@ class UIScene extends Phaser.Scene {
  cardBg.fillStyle((r << 16) | (g << 8) | b, 0.75);
  cardBg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 18);
  };
- drawCardBg(bgHex, isEveryEnd(window.currentlevel[2]), isTowerPage());
+ drawCardBg(bgHex, isEveryEnd(window.currentlevel[2]), isSpecialPage());
  cardBounceContainer.add(cardBg);
 
  const cardHit = this.add.zone(cardX, cardY, cardW, cardH)
@@ -4024,7 +4035,7 @@ class UIScene extends Phaser.Scene {
  };
  cardHit.on("pointerdown", (ptr) => {
  onDragStart(ptr);
- if (isTowerPage()) return;
+ if (isSpecialPage()) return;
  const levelId = window.currentlevel?.[2];
  if (getLevelCoinRequirement(levelId) > (Number(window._totalsecretcoins) || 0)) return;
  this.tweens.killTweensOf(cardBounceContainer, "scale");
@@ -4082,12 +4093,10 @@ class UIScene extends Phaser.Scene {
  this.events.on("preupdate", snapUpdate);
  }
  } else {
- if (ptr.x >= cardX - cardW/2 && ptr.x <= cardX + cardW/2 &&
- ptr.y >= cardY - cardH/2 && ptr.y <= cardY + cardH/2) {
- if (isTowerPage()) {
- WD.tower(this);
- return;
- }
+ if (isComingSoonPage()) return;
+ if (Math.abs(ptr.x - cardHit.x) <= cardHit.width / 2 &&
+ Math.abs(ptr.y - cardHit.y) <= cardHit.height / 2) {
+ if (isTowerPage()) return WD.tower(this);
 
  const requiredCoins = getLevelCoinRequirement(window.currentlevel?.[2]);
  const collectedCoins = Number(window._totalsecretcoins) || 0;
@@ -4141,18 +4150,37 @@ class UIScene extends Phaser.Scene {
  const buildCardContent = () => {
  for (const o of cardContentObjs) { this.tweens.killTweensOf(o); o.destroy(); }
  cardContentObjs.length = 0;
- if (isTowerPage()) {
+ cardHit.setPosition(cx, isTowerPage() ? cy : cardY)
+ .setSize(isTowerPage() ? 360 : cardW, isTowerPage() ? 500 : cardH);
+ if (isSpecialPage()) {
  this.tweens.killTweensOf(cardBounceContainer, "scale");
  cardBounceContainer.setScale(1);
- const towerLabel = this.add.bitmapText(0, -37, "bigFont", "The Tower", 59)
- .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
- towerLabel.setScale(Math.min(1, (cardW - 40) / towerLabel.width));
- cardContentObjs.push(towerLabel);
- cardBounceContainer.add(towerLabel);
- const towerDoor = this.add.image(0,47,"GJ_GameSheet04","theTowerDoor_001.png").setName("wd-Tower");
- towerDoor.setScale(93 / Math.max(towerDoor.height,towerDoor.width));
- cardContentObjs.push(towerDoor);
- cardBounceContainer.add(towerDoor);
+ if (isComingSoonPage()) {
+ const soon = this.add.bitmapText(0, 0, "bigFont", "Coming Soon!", 56).setOrigin(0.5);
+ soon.setScale(Math.min(1, (cardW - 40) / soon.width));
+ cardContentObjs.push(soon);
+ } else {
+ const portalY = cy + 68 - cardY;
+ const titleY = cy - 186 - cardY;
+ const art = (y, frame) => this.add.image(0, y, "GJ_GameSheet04", frame).setScale(1.54);
+ const title = art(titleY, "theTowerLabel_001.png");
+ const door = art(portalY, "theTowerDoor_001.png").setName("wd-Tower");
+ for (const sprite of [title, door]) {
+ const shadow = art(sprite.y + 9, sprite.frame.name).setX(9).setTintFill(0).setAlpha(0.26);
+ cardContentObjs.push(shadow, sprite);
+ }
+ if (window.enableParticles !== false && !this._reduceMenuMotion) {
+ const sparks = this.add.particles(0, portalY + 18, "GJ_WebSheet", {
+ frame: "square.png", x: { min: -102, max: 102 }, y: { min: -45, max: 85 },
+ speedY: { min: -72, max: -32 }, speedX: { min: -22, max: 22 },
+ lifespan: 1650, frequency: 85, rotate: { min: 0, max: 90 },
+ scale: { min: 0.24, max: 0.56 }, alpha: { start: 0.94, end: 0 },
+ tint: [0x00eaff, 0x3ea2ff, 0x395eda], advance: 1500
+ });
+ cardContentObjs.push(sparks);
+ }
+ }
+ cardBounceContainer.add(cardContentObjs);
  return;
  }
  const lvl = window.currentlevel;
@@ -4281,7 +4309,7 @@ class UIScene extends Phaser.Scene {
  const buildBar = () => {
  for (const o of barObjs) { this.tweens.killTweensOf(o); o.destroy(); }
  barObjs.length = 0;
- if (isTowerPage()) return;
+ if (isSpecialPage()) return;
  const bestNormal = parseFloat(localStorage.getItem("bestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
  const modeLabel = this.add.bitmapText(cx, barAreaY - 40, "bigFont", "Normal Mode", 32)
  .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
@@ -4355,7 +4383,7 @@ class UIScene extends Phaser.Scene {
  currentPageIndex = (currentPageIndex + dir + pageCount) % pageCount;
  applyCurrentPage();
  const pageLevel = getPageLevel();
- const newColors = isTowerPage() ? {bgHex:0x6c3ab2,groundHex:0x381c6c} : this._parseLevelColors(pageLevel[2]);
+ const newColors = isTowerPage() ? towerColors : this._parseLevelColors(pageLevel[2]);
  const dark = isEveryEnd(pageLevel[2]);
  const slideDist = cardW - 200;
  const slideOutTarget = -dir * slideDist;
@@ -4382,10 +4410,10 @@ class UIScene extends Phaser.Scene {
  }
  cardContentObjs.length = 0;
  barObjs.length = 0;
- drawCardBg(newColors.bgHex, dark, isTowerPage());
+ drawCardBg(newColors.bgHex, dark, isSpecialPage());
  buildCardContent();
  buildBar();
- drawOverlay(overlay, newColors.bgHex, dark);
+ drawOverlay(overlay, newColors.bgHex, dark, isTowerPage());
  for (const gt of staticGroundTiles) gt.setTint(groundTintHex(newColors.groundHex));
  for (const gt of staticGround2Tiles) gt.setTint(groundTintHex(newColors.groundHex));
  refreshDots();
@@ -4439,6 +4467,7 @@ class UIScene extends Phaser.Scene {
  this._levelSelectBarObjs = null;
  this._levelSelectSwitchLevel = null;
  this._levelSelectIsTowerPage = false;
+ this._levelSelectIsComingSoonPage = false;
  };
  if (silent) { destroy(); return; }
  this._fadeMenuOut(destroy);

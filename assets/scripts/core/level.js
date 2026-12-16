@@ -1538,7 +1538,7 @@ window.LevelObject = class LevelObject {
 
   _isOfficialLevel() {
     const levelId = window.currentlevel?.[2];
-    return !!levelId && Array.isArray(window.allLevels) && window.allLevels.some(level => level?.[2] === levelId);
+    return WD.isTower(levelId) || !!levelId && Array.isArray(window.allLevels) && window.allLevels.some(level => level?.[2] === levelId);
   }
 
   _isStoredUserLevel() {

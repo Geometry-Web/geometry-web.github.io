@@ -2329,6 +2329,7 @@ class GameScene extends UIScene {
         if (this._creatorMenuOpen) return;
         this._spaceWasDown = true;
         if (this._levelSelectOverlay) {
+        if (this._levelSelectIsComingSoonPage) return;
         if (this._levelSelectIsTowerPage) {
           WD.tower(this);
           return;

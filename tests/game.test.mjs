@@ -69,7 +69,12 @@ test('Integrated Phaser workflows', async () => {
     await snap('home')
     await p.evaluate(()=>_gameScene._openCreatorMenu())
     await p.waitForTimeout(600)
-    assert.equal(await p.evaluate(()=>_gameScene._creatorOverlayObjects.some(o=>['wd-versus','wd-map'].includes(o.name))),false)
+    assert.deepEqual(await p.evaluate(()=>_gameScene._creatorOverlayObjects
+      .filter(o=>['wd-versus','wd-map'].includes(o.name))
+      .map(o=>[o.name, o.visible, Boolean(o.input?.enabled), o.tintTopLeft])),
+      [['wd-versus',true,false,0xafafaf],['wd-map',true,false,0xafafaf]])
+    await tap('versus')
+    await tap('map')
     await tap('Vault of Secrets')
     await p.getByText(/Collect 50 diamonds/).waitFor()
     await click('Close')
@@ -501,7 +506,12 @@ test('Integrated Phaser workflows', async () => {
     })
     assert.deepEqual(roundTrip, [1, 'Renamed', 'Saved via API', true, 'Local'])
     if (process.env.TOWER_TEST) {
-      for(const name of ['The Tower','The Sewers','The Cellar','The Secret Hollow']) {
+      const floors = ['The Tower','The Sewers','The Cellar','The Secret Hollow']
+      const changePage = async key => {
+        await p.keyboard.press(key,{delay:100})
+        await p.waitForTimeout(720)
+      }
+      for(const [i, name] of floors.entries()) {
         await p.reload({waitUntil:'domcontentloaded'})
         await p.waitForFunction(()=>window._gameScene?._menuActive && window.WD,null,{timeout:30000})
         await p.waitForTimeout(550)
@@ -511,9 +521,51 @@ test('Integrated Phaser workflows', async () => {
           window.rightbuttoncallback()
         })
         await p.waitForTimeout(800)
+        if (i === 0) {
+          await snap('portal')
+          await changePage('ArrowRight')
+          assert.deepEqual(await p.evaluate(()=>[
+            _gameScene._levelSelectIsComingSoonPage, _gameScene._levelSelectCardContent[0]?.text,
+            _gameScene._levelSelectDotObjs.length,
+          ]), [true,'Coming Soon!',24])
+          await p.mouse.click(569,210)
+          await p.keyboard.press('Space',{delay:100})
+          assert.ok(await p.evaluate(()=>_gameScene._levelSelectIsComingSoonPage && _gameScene.input.enabled && !WD.isOpen()))
+          await changePage('ArrowRight')
+          assert.equal(await p.evaluate(()=>window.currentlevel[2]),'level_1')
+          await changePage('ArrowLeft')
+          await changePage('ArrowLeft')
+        }
         await tap('Tower')
+        await p.locator('.wd-tower-stage.ready[data-room="exterior"]').waitFor()
+        await click('Enter The Tower')
+        await p.locator('.wd-tower-stage.ready[data-room="interior"]').waitFor()
+        if (i === 0) {
+          const positions = await p.locator('.wd-tower-target.door').evaluateAll(doors => doors
+            .sort((a,b)=>b.getBoundingClientRect().top - a.getBoundingClientRect().top)
+            .map(door=>door.getAttribute('aria-label')))
+          assert.deepEqual(positions,floors)
+          await click('Tower information')
+          await p.getByText('The Tower • 0/3 coins').waitFor()
+          await p.keyboard.press('Escape')
+          await click('Back')
+          await click('Enter The Tower')
+          await p.keyboard.press('ArrowUp')
+          assert.equal(await p.evaluate(()=>document.activeElement.getAttribute('aria-label')),'The Tower')
+        } else {
+          assert.equal(await p.getByRole('button',{name:floors[i-1],exact:true}).getAttribute('aria-description'),'1 of 3 coins')
+        }
         await click(name)
         await p.waitForFunction(()=>window._gameScene?._tower&&!_gameScene._menuActive&&!_gameScene._slideIn&&_gameScene._state.onGround,null,{timeout:30000})
+        assert.equal(await p.evaluate(()=>window.currentlevel[2]), 'level_' + (5001+i))
+        // Exercise a coin pickup and save in the isolated test profile.
+        assert.deepEqual(await p.evaluate(()=>{
+          const level = _gameScene._level
+          const coins = level._coinSprites.filter(s=>s._secretCoinId !== undefined)
+          level.tryCollectSecretCoin({secretCoinId:coins[1]._secretCoinId})
+          level.commitSecretCoins()
+          return [coins.length, JSON.parse(localStorage.getItem(level._secretCoinProgressKey()+'_slots'))]
+        }),[3,[1]])
         const [x,y] = await p.evaluate(()=>[_gameScene._playerWorldX,_gameScene._state.y])
         await p.keyboard.down('ArrowRight')
         await p.waitForFunction(start=>_gameScene._playerWorldX > start + 12,x)
