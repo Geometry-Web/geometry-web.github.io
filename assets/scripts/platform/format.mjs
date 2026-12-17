@@ -1,19 +1,41 @@
 import { item } from './extensions.mjs?v=5'
 const integers = new Set(['k1', 'k6', 'k8', 'k16', 'k17', 'k23', 'k42', 'k45', 'k48', 'k50', 'k60'])
 const utf8 = new TextEncoder()
+// The classic worker keeps relative importScripts paths in production too.
+const codecPath = import.meta.url.includes('/assets/scripts/platform/')
+  ? './codec.js?v=4' : '../assets/scripts/platform/codec.js?v=4'
+const workerURL = new URL(codecPath, import.meta.url)
+let idleWorker, idleTimer
+
 export function codec(op, value) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./codec.js?v=3', import.meta.url))
-    worker.onerror = (e) => {
+    const worker = idleWorker ?? new Worker(workerURL)
+    idleWorker = null
+    clearTimeout(idleTimer)
+    const fail = e => {
       worker.terminate()
       reject(Error(e.message || 'Codec failed'))
     }
+    worker.onerror = worker.onmessageerror = fail
     worker.onmessage = ({ data }) => {
-      worker.terminate()
+      worker.onmessage = worker.onmessageerror = worker.onerror = null
+      if (idleWorker) worker.terminate()
+      else {
+        idleWorker = worker
+        idleTimer = setTimeout(() => {
+          worker.terminate()
+          idleWorker = null
+        }, 10000)
+      }
       if (data.error) reject(Error(data.error))
-      else resolve(data)
+      else if (data.body !== undefined) {
+        data.rows = data.body.split(';')
+        delete data.body
+        resolve(data)
+      } else resolve(data)
     }
-    worker.postMessage({ op, value })
+    // The editor keeps the original file for byte-preserving exports.
+    try { worker.postMessage({ op, value }) } catch (error) { fail(error) }
   })
 }
 function dictionary(xml) {

@@ -21,13 +21,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Stage the static client
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Build optimized client
         run: |
-          mkdir dist
-          cp -R index.html assets wd_branding dist/
-          rm dist/assets/levels/dwnload.py
-          test -s dist/assets/scripts/platform/integration.mjs
-          test -s dist/assets/scripts/core/main.js
+          npm ci
+          npm run build
+          test -s dist/index.html
+          test -s dist/sw.js
+          test -s dist/assets/scripts/platform/level-scan.wasm
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

@@ -1,3 +1,4 @@
+import { cloudControls } from './account.mjs'
 import { codec } from './format.mjs?v=5'
 import { sheet, el, input, button, readLocal, storeLocal, row } from './controls.mjs?v=3'
 import { status, profile, publicData } from './levels.mjs?v=4'
@@ -77,11 +78,53 @@ export function serializeFields(object, encoded) {
   return out.join(',')
 }
 
-const tick = () => new Promise(requestAnimationFrame)
+// Keep work bounded while letting the browser dispatch input between chunks.
+function frameBudget() {
+  let frame = performance.now()
+  return async () => {
+    // Repeated scheduler continuations can starve normal timers. Allow a
+    // paint after two slices, even on a browser that prioritizes this task.
+    if (globalThis.scheduler?.yield && performance.now() - frame < 16)
+      return scheduler.yield()
+    await new Promise(requestAnimationFrame)
+    frame = performance.now()
+  }
+}
+let selection
+export function prefetchLevel(scene, key) {
+  clearTimeout(selection?.timer)
+  selection?.request.abort()
+  selection = null
+  const network = navigator.connection
+  if (!/^level_\d+$/.test(key) || network?.saveData || /2g/.test(network?.effectiveType)) return
+  const request = new AbortController()
+  const job = selection = { request }
+  // Skip cards being scrolled past. Only keep one decoded selection.
+  job.timer = setTimeout(async () => {
+    if (!scene._levelSelectOverlay || document.hidden) return
+    window.WD.prepareLevelSheets(scene, false, key).catch(() => {})
+    try {
+      let packed = scene.cache.text.get(key)
+      if (!packed) {
+        const response = await fetch('assets/levels/' + key.slice(6) + '.txt', {
+          signal: request.signal, priority: 'low',
+        })
+        if (!response.ok) return
+        packed = (await response.text()).trim()
+      }
+      if (request.signal.aborted || !packed.startsWith('H4sI')) return
+      job.packed = packed
+      job.decoded = codec('play', packed)
+        .then(({header, rows}) => ({header, rows, packed})).catch(() => null)
+    } catch { /* Normal play retries failed or aborted speculation. */ }
+  }, 250)
+}
+
 export async function buildLevel(scene, packed, finish) {
   scene._wdBuilding = true
   scene.input.enabled = false
   const level = scene._level
+  const tick = frameBudget()
   const label = scene.add
     .bitmapText(screenWidth / 2, screenHeight / 2, 'bigFont', 'Reading level', 40)
     .setOrigin(0.5)
@@ -90,10 +133,16 @@ export async function buildLevel(scene, packed, finish) {
   const shown = parts.map((c) => c.visible)
   for (const c of parts) c.visible = false
   try {
+    // For direct launches, overlap atlas I/O with worker decode and parsing.
+    window.WD.prepareLevelSheets(scene, window.isEditor, window.currentlevel?.[2]).catch(() => {})
     let data = window._wdPrepared
     window._wdPrepared = null
-    if (data?.packed !== packed) data = await codec('unpack', new TextEncoder().encode(packed))
+    const selected = selection
+    prefetchLevel(scene, null)
+    if (data?.packed !== packed && selected?.packed === packed) data = await selected.decoded
+    if (data?.packed !== packed) data = await codec('play', packed)
     if (!data.rows) throw Error('Invalid level format')
+    if (scene._level !== level || !label.scene) return
     const objects = []
     let last = performance.now()
     for (let i = 0; i < data.rows.length; i++) {
@@ -200,10 +249,10 @@ export function graphics(scene) {
     fx.textContent = window.enableParticles ? 'Particles on' : 'Particles off'
   })
 }
-export const displayName = () => readLocal('wd.displayName', localStorage.getItem('playerName') || 'Player')
+export const displayName = () => readLocal('wd.displayName', (globalThis.WDStore || localStorage).getItem('playerName') || 'Player')
 export function saveName(scene, name) {
   storeLocal('wd.displayName', name)
-  localStorage.setItem('playerName', name)
+  ;(globalThis.WDStore || localStorage).setItem('playerName', name)
   if (scene._homeName?.active) {
     scene._homeName.setText(name)
     scene._fitBitmapText(scene._homeName, 155)
@@ -212,7 +261,8 @@ export function saveName(scene, name) {
 
 export function account(scene, value = '', lookupNow = false) {
   const p = sheet(scene, 'Account')
-  el(p.inner, 'h3', 'WEB DASHERS • Local player')
+  p.root.classList.add('wd-account')
+  el(p.inner, 'h3', window.WDStore?.id ? 'Player on this device' : 'Guest on this device')
   const identity = row(p.inner)
   const nickname = input(identity, 'Menu name', displayName())
   nickname.maxLength = 20
@@ -227,13 +277,14 @@ export function account(scene, value = '', lookupNow = false) {
   el(
     p.inner,
     'p',
-    'Selected icon • ' +
+    'Icon ' +
       window.currentPlayer +
-      '\nMy Levels • ' +
+      '   •   My Levels ' +
       readLocal('created_levels').length +
-      '\nSaved online • ' +
+      '   •   Saved online ' +
       readLocal('gd_saved_online_levels').length,
   )
+  cloudControls(p)
   el(p.inner, 'h3', 'Geometry Dash • Disconnected')
   const followed = readLocal('wd.publicProfile', null)
   if (!value && followed) {
@@ -298,6 +349,7 @@ export function account(scene, value = '', lookupNow = false) {
   el(
     p.inner,
     'p',
-    'Pinning saves a public ID on this device only. No authorized sign-in provider is configured. Account linking, verified ownership and cloud sync are unavailable. File creator names are unverified metadata.',
+    'Look up public stats by ID. Pinning a profile does not sign you in to Geometry Dash or verify ownership.',
   )
+  return p
 }

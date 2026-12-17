@@ -1,3 +1,4 @@
+import { reopenAccount } from './account.mjs'
 import { button, el, isOpen, readLocal, row, sheet } from './controls.mjs?v=3'
 import { account, displayName } from './runtime.mjs?v=6'
 import { geode } from './geode.mjs?v=6'
@@ -166,6 +167,7 @@ export function createHome(scene, repo) {
 
   // A direct level launch still initializes the scene's menu navigation.
   if (scene.game.registry.get('autoStartGame')) return
+  reopenAccount(scene, () => account(scene))
   scene._bg.setTileScale(1.19)
   scene._bg.tilePositionX = 186
   let dust

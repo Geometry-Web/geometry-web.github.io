@@ -103,14 +103,25 @@ const phaserConfig = {
 })();
 window.webDashersGame = new Phaser.Game(phaserConfig);
 
-window.clearGameCache = () => {
+window.clearGameCache = async () => {
   if (window.gameCache) {
     window.gameCache.clearCache();
     localStorage.removeItem('webdash_assets_loaded');
     localStorage.removeItem('webdash_last_load_time');
-    console.log('Game cache cleared');
-    location.reload();
   }
+  const worker = navigator.serviceWorker?.controller;
+  if (worker) {
+    const channel = new MessageChannel();
+    try {
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 3000);
+        channel.port1.onmessage = () => { clearTimeout(timer); resolve(); };
+        worker.postMessage({type:'clear'}, [channel.port2]);
+      });
+    } catch (error) { console.warn('Game cache unavailable', error); }
+    finally { channel.port1.close(); }
+  }
+  location.reload();
 };
 
 window.getCacheInfo = () => {

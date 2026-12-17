@@ -1,0 +1,133 @@
+// Exercise the published file layout with a throwaway browser profile.
+// Run after npm run build with node --test tests/perf-production.mjs
+import { chromium } from 'playwright-core'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import serve from 'serve-handler'
+
+async function open(t, options = {}) {
+  const server = createServer((req, res) => serve(req, res, {
+    public:'dist', cleanUrls:false,
+    headers:[{source:'**/*', headers:[{key:'Cache-Control',value:'public, max-age=600'}]}],
+  })).listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await once(server, 'listening')
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? {executablePath:process.env.CHROME_PATH} : {channel:'msedge'})
+  const page = await browser.newPage({viewport:{width:1280,height:720}, ...options})
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  t.after(async () => {
+    await browser.close()
+    assert.deepEqual(errors, [])
+  })
+  const ready = () => page.waitForFunction(() => window.WD && window._gameScene?._menuActive)
+  const start = async () => {
+    await page.goto('http://127.0.0.1:' + server.address().port + '/index.html', {waitUntil:'domcontentloaded'})
+    await ready()
+  }
+  const click = name => page.getByRole('button', {name, exact:true}).click()
+  return {page, start, ready, click}
+}
+
+test('Production can reopen the menu and a previously fetched level without the HTTP cache', async t => {
+  const {page, start, ready} = await open(t)
+  await start()
+  const initial = await page.evaluate(async () => {
+    if (!await window.wdCacheReady) throw Error('Service worker did not warm')
+    const macro = _gameScene.textures.get('wd-macros')
+    return {
+      phaser:Phaser.VERSION, controlled:!!navigator.serviceWorker.controller,
+      sdk:typeof window.puter, frames:macro.frameTotal,
+      level:(await (await fetch('assets/levels/5001.txt')).text()).length,
+    }
+  })
+  assert.equal(initial.phaser, '3.90.0')
+  assert.equal(initial.controlled, true)
+  assert.equal(initial.sdk, 'undefined')
+  assert.equal(initial.frames, 7)
+  assert.ok(initial.level > 1000)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Network.enable')
+  await cdp.send('Network.clearBrowserCache')
+  await page.context().setOffline(true)
+  await page.reload({waitUntil:'domcontentloaded'})
+  await ready()
+  assert.equal(await page.evaluate(async () =>
+    (await (await fetch('assets/levels/5001.txt')).text()).length), initial.level)
+  await page.context().setOffline(false)
+  await page.evaluate(() => localStorage.setItem('test-progress', 'kept'))
+  await Promise.all([
+    page.waitForEvent('domcontentloaded'),
+    page.evaluate(() => { window.clearGameCache() }),
+  ])
+  await ready()
+  assert.equal(await page.evaluate(() => localStorage.getItem('test-progress')), 'kept')
+})
+
+test('Missing BC3 fire sheet falls back to the original PNG', async t => {
+  const {page, start} = await open(t, {serviceWorkers:'block'})
+  let aborted = false
+  await page.route('**/flames-*.bin', route => { aborted = true; return route.abort() })
+  await start()
+  const result = await page.evaluate(async () => {
+    await WD.prepareLevelSheets(_gameScene, false, 'level_5001')
+    const texture = _gameScene.textures.get('FireSheet_01-hd')
+    const renderer = _gameScene.game.renderer
+    return {
+      supported:!!renderer.supportsCompressedTexture?.('S3TC', 33779),
+      frames:texture.frameTotal, width:texture.source[0].width,
+    }
+  })
+  if (result.supported) assert.ok(aborted)
+  assert.equal(result.frames, 1408)
+  assert.equal(result.width, 1674)
+})
+
+test('Account UI round trip against an isolated Puter fixture', async t => {
+  const {page, start, click} = await open(t, {serviceWorkers:'block'})
+  function fixture() {
+    window.puter = {
+      env:'web', defaultGUIOrigin:'https://puter.com',
+      auth:{
+        isSignedIn:() => !!localStorage.mockSignIn,
+        signIn:async () => { localStorage.mockSignIn = '1' },
+        getUser:async () => ({uuid:'fixture',username:'Test'}),
+        signOut:async () => localStorage.removeItem('mockSignIn'),
+      },
+      kv:{
+        set:async (k,v) => { localStorage.setItem('testkv'+k,JSON.stringify(v)); return true },
+        get:async k => JSON.parse(localStorage.getItem('testkv'+k)),
+        del:async k => localStorage.removeItem('testkv'+k),
+      },
+    }
+  }
+  await page.route('**/puter-*.js', route => route.fulfill({
+    contentType:'text/javascript', body:'(' + fixture.toString() + ')()',
+  }))
+  await start()
+  await page.waitForTimeout(500)
+  await page.mouse.click(102,487)
+  const name = page.getByLabel('Menu name')
+  async function change(label) {
+    await Promise.all([page.waitForEvent('domcontentloaded'), click(label)])
+    await name.waitFor()
+    return name.inputValue()
+  }
+  await name.fill('Guest')
+  await click('Save name')
+  assert.notEqual(await change('Sign in with Puter'), 'Guest')
+  await click('Copy guest progress')
+  assert.equal(await change('Copy to player'), 'Guest')
+  await click('Save to cloud')
+  await page.getByText('Saved to Puter.').waitFor()
+  await name.fill('Other')
+  await click('Save name')
+  await click('Load cloud save')
+  assert.equal(await change('Restore save'), 'Guest')
+  await name.fill('PlayerTwo')
+  await click('Save name')
+  assert.equal(await change('Sign out'), 'Guest')
+})

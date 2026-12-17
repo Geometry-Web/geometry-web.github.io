@@ -71,47 +71,72 @@ async function openFloor(scene, panel, index, signal) {
   scene.scene.restart()
 }
 
-function showSecretRoom(scene, room) {
+function showSecretRoom(scene, room, back) {
+  const sprite = (parent, frame, sheet = 'GJ_GameSheet03') => {
+    const image = el(parent, 'img')
+    image.src = scene.textures.getBase64(sheet, frame + '_001.png')
+    image.alt = ''
+    image.draggable = false
+  }
+  const exit = button(room, '', back, 'wd-wraith-back')
+  exit.setAttribute('aria-label', 'Back to floors')
+  sprite(exit, 'GJ_arrow_01')
+  for (const side of ['left', 'right']) {
+    const torch = el(room, 'span', null, 'wd-wraith-torch ' + side)
+    if (scene._reduceMenuMotion) torch.classList.add('still')
+  }
   const form = el(room, 'form', null, 'wd-wraith-form')
   const input = el(form, 'input')
   input.setAttribute('aria-label', 'Secret Room code')
   input.maxLength = 48
-  input.placeholder = 'Enter a code'
+  input.placeholder = '...'
   input.autocomplete = 'off'
   input.spellcheck = false
-  const submit = el(form, 'button', null, 'wd-wraith-submit')
+  input.enterKeyHint = 'go'
+  const figure = el(form, 'div', null, 'wd-wraith-figure')
+  const submit = el(figure, 'button', null, 'wd-wraith-submit')
   submit.setAttribute('aria-label', 'Redeem code')
-  for (const part of ['', '_eyes']) {
-    const img = el(submit, 'img')
-    img.src = scene.textures.getBase64('SecretSheet', 'GJ_secretLock4' + part + '_001.png')
-    img.alt = ''
-  }
+  submit.title = 'Redeem code'
+  sprite(submit, 'GJ_secretLock4', 'SecretSheet')
   const feedback = el(room, 'output')
   feedback.setAttribute('aria-live', 'polite')
-  el(room, 'p', '30 permanent codes • Rewards apply to this browser only.')
-  const history = el(room, 'details')
+  const history = el(figure, 'details')
+  const lock = el(history, 'summary')
+  lock.setAttribute('aria-label', 'Claimed rewards')
+  lock.title = 'Claimed rewards'
+  sprite(lock, 'GJ_lockGray')
+  const list = el(history, 'div', null, 'wd-wraith-rewards')
   function refresh() {
-    history.replaceChildren()
+    list.replaceChildren()
     const entries = claimedRewards()
-    history.hidden = !entries.length
-    el(history, 'summary', 'Claimed rewards (' + entries.length + ')')
+    el(list, 'strong', 'Claimed rewards (' + entries.length + ')')
+    if (!entries.length) el(list, 'p', 'Enter a code and tap the Wraith to claim a reward.')
     for (const { label, icon } of entries.reverse()) {
-      const line = el(history, 'div', null, 'row')
+      const line = el(list, 'div', null, 'row')
       el(line, 'strong', label)
-      if (icon) button(line, 'Equip', async () => {
-        input.focus()
-        await new Promise(resolve => loadIconAtlases(scene, [icon.base], resolve))
-        if (!room.isConnected || room.hidden) return
-        if (!iconAtlasReady(scene, icon.base)) throw Error('Icon could not load.')
-        if (icon.prop === 'currentPlayer' && window.customCubeIconSrc) {
-          feedback.textContent = 'Remove your custom cube in the Garage before equipping this icon.'
-          return
-        }
-        localStorage.setItem('icon' + icon.prop[0].toUpperCase() + icon.prop.slice(1), icon.base)
-        window[icon.prop] = icon.base
-        feedback.textContent = 'Equipped ' + label
+      if (!icon) continue
+      const equip = button(line, 'Equip', async () => {
+        try {
+          await new Promise(resolve => loadIconAtlases(scene, [icon.base], resolve))
+          if (!line.isConnected) return
+          if (!iconAtlasReady(scene, icon.base)) throw Error('Icon could not load.')
+          if (icon.prop === 'currentPlayer' && window.customCubeIconSrc)
+            throw Error('Remove your custom cube in the Garage before equipping this icon.')
+          const store = globalThis.WDStore || localStorage
+          store.setItem('icon' + icon.prop[0].toUpperCase() + icon.prop.slice(1), icon.base)
+          window[icon.prop] = icon.base
+          feedback.textContent = 'Equipped ' + label
+          history.open = false
+          lock.focus({ preventScroll: true })
+        } catch (err) { feedback.textContent = err.message }
       })
+      equip.type = 'button'
     }
+    list.scrollTop = 0
+  }
+  input.oninput = () => {
+    history.open = false
+    feedback.textContent = ''
   }
   form.onsubmit = event => {
     event.preventDefault()
@@ -120,13 +145,17 @@ function showSecretRoom(scene, room) {
       feedback.textContent = (reward.claimed ? 'Received ' : 'Already claimed • ') + reward.label
       if (reward.claimed) scene._audio.playEffect('gold02')
       refresh()
-      if (reward.icon) history.open = true
+      history.open = !!reward.icon
       input.value = ''
-    } catch (err) { feedback.textContent = err.message }
-    input.focus()
+    } catch (err) {
+      feedback.textContent = err.message
+      input.select()
+    }
+    if (history.open) lock.focus({ preventScroll: true })
+    else input.focus({ preventScroll: true })
   }
   refresh()
-  input.focus()
+  if (matchMedia('(pointer:fine)').matches) input.focus({ preventScroll: true })
 }
 
 export function tower(scene) {
@@ -205,7 +234,7 @@ export function tower(scene) {
     p.root.setAttribute('aria-label', { exterior: 'The Tower entrance', interior: 'Tower floors', info: 'Tower information', secret: 'Secret Room' }[room])
     p.root.focus({ preventScroll: true })
     if (room === 'info') return
-    if (room === 'secret') return showSecretRoom(scene, roomPanel)
+    if (room === 'secret') return showSecretRoom(scene, roomPanel, back)
     const art = artwork[room]
     stage.append(art)
     stage.classList.toggle('ready', art.naturalWidth > 0)
@@ -249,7 +278,6 @@ export function tower(scene) {
   })
   closeInfo.onclick = back
   closeInfo.setAttribute('aria-label', 'Back to floors')
-  el(closeInfo.parentElement, 'h2', 'Secret Room', 'wd-wraith-title')
   el(p.inner, 'p', 'Select a door with the arrow keys or W, A and D. Press Enter to play.')
   const list = el(p.inner, 'ol', null, 'wd-floor-progress')
   floors.forEach(([name], i) => {

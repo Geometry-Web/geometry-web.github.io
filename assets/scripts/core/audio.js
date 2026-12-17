@@ -1,18 +1,24 @@
 window.SongDB = {
   db: null,
   init: function() {
-    return new Promise((resolve, reject) => {
-      if (this.db) return resolve();
+    if (this.db) return Promise.resolve();
+    if (this.pending) return this.pending;
+    this.pending = new Promise((resolve, reject) => {
       const req = indexedDB.open("GDSongDB", 1);
       req.onupgradeneeded = e => {
         e.target.result.createObjectStore("songs");
       };
       req.onsuccess = e => {
         this.db = e.target.result;
+        this.db.onversionchange = () => {
+          this.db.close();
+          this.db = null;
+        };
         resolve();
       };
       req.onerror = () => reject(req.error);
-    });
+    }).finally(() => { this.pending = null; });
+    return this.pending;
   },
   save: async function(id, arrayBuffer) {
     await this.init();
@@ -55,7 +61,6 @@ window.SongDB = {
     });
   }
 };
-window.SongDB.init().catch(console.warn);
 
 class AudioManager {
   constructor(scene) {
@@ -90,6 +95,43 @@ class AudioManager {
   }
   _shouldUsePracticeSong() {
     return !!(this._scene?._practicedMode?.practiceMode && !window.practiceMusicSync);
+  }
+  _theme(key) {
+    return window.WD.loadTheme(this._scene, key).catch(error => {
+      console.warn("Could not load music", key, error);
+      return null;
+    });
+  }
+  // Start decoding as the room fades in. Closing it during a slow download
+  // must not let a late track play over the menu or The Challenge.
+  roomMusic(key) {
+    const ready = this._theme(key);
+    let sound, cancelled = false;
+    return {
+      play: async () => {
+        if (!await ready || cancelled) return;
+        sound = this._scene.sound.add(key, { loop: true, volume: this._effectiveVolume() });
+        sound.play();
+      },
+      stop() { cancelled = true; sound?.stop(); },
+      destroy() { cancelled = true; sound?.destroy(); }
+    };
+  }
+  _pauseIfNeeded() {
+    if (this._scene._paused || this._scene._editorPlaytestPaused || globalThis.document?.hidden) this.pauseMusic();
+  }
+  _loadPracticeMusic() {
+    const key = "StayInsideMe";
+    if (this._pendingMusicLoadKey === key) return;
+    this._pendingOnlineSongLoadKey = null;
+    this._pendingMusicLoadKey = key;
+    this._theme(key).then(loaded => {
+      if (this._pendingMusicLoadKey !== key) return;
+      this._pendingMusicLoadKey = null;
+      if (!loaded || !this._shouldUsePracticeSong() || this._scene._menuActive) return;
+      this.startMusic();
+      this._pauseIfNeeded();
+    });
   }
   _getOfficialSongAudioPath(songKey = window.currentlevel?.[0]) {
     if (!songKey || !Array.isArray(window.allLevels)) return null;
@@ -128,6 +170,7 @@ class AudioManager {
     this._pendingMusicFadeDuration = fadeDuration;
 
     const playAfterLoad = () => {
+      loader.off("loaderror", clearFailedLoad);
       if (this._pendingMusicLoadKey !== songKey) return;
       const shouldPlay = window.currentlevel?.[0] === songKey;
       const nextOffset = this._pendingMusicLoadOffset;
@@ -144,6 +187,7 @@ class AudioManager {
       } else {
         this.startMusic(nextOffset);
       }
+      this._pauseIfNeeded();
     };
 
     const clearFailedLoad = (file) => {
@@ -159,25 +203,25 @@ class AudioManager {
     try {
       loader.audio(songKey, audioPath);
       loader.once("complete", playAfterLoad);
-      loader.once("loaderror", clearFailedLoad);
+      loader.on("loaderror", clearFailedLoad);
       if (!loader.isLoading()) {
         loader.start();
       }
       return true;
     } catch (err) {
+      loader.off("complete", playAfterLoad);
+      loader.off("loaderror", clearFailedLoad);
       clearFailedLoad({ key: songKey });
       console.warn("Failed to queue official song audio", songKey, audioPath, err);
       return false;
     }
   }
-  async _loadMissingOnlineSong(songKey, startPosOffset = 0, fadeDuration = null) {
+  _loadMissingOnlineSong(songKey, startPosOffset = 0, fadeDuration = null) {
     const match = String(songKey || "").match(/^ng_song_(\d+)$/);
     const songId = match ? match[1] : null;
     const soundMgr = this._scene?.game?.sound;
     const ctx = soundMgr?.context;
-    const songInfoUrl = (typeof window.getGdApiUrl === "function" ? window.getGdApiUrl("/getGJSongInfo.php") : null);
-
-    if (!songId || !ctx || !songInfoUrl) {
+    if (!songId || !ctx || !window.SongDB) {
       return false;
     }
 
@@ -193,28 +237,12 @@ class AudioManager {
 
     (async () => {
       try {
-        if (ctx.state === "suspended") await ctx.resume();
-
-        const ngRes = await window.fetchGdApi("/getGJSongInfo.php", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: `songID=${encodeURIComponent(songId)}&secret=Wmfd2893gb7`
-        });
-
-        const ngText = ngRes.ok ? await ngRes.text() : "-1";
-        if (!ngText || ngText === "-1") throw new Error("Song info unavailable");
-
-        const ngParts = ngText.split("~|~");
-        const ngMap = {};
-        for (let i = 0; i + 1 < ngParts.length; i += 2) ngMap[ngParts[i]] = ngParts[i + 1];
-
-        const songTitle = (ngMap["2"] || `Song #${songId}`).replace(/:$/, "").trim();
-        const songArtist = (ngMap["4"] || "Unknown").replace(/:$/, "").trim();
-        
+        // A downloaded song must work even when the metadata service is offline.
+        // IndexedDB returns a fresh ArrayBuffer, safe to transfer to the decoder.
         const arrayBuf = await window.SongDB.load(songId);
+        if (this._pendingOnlineSongLoadKey !== songKey) return;
         if (!arrayBuf) throw new Error("Song not downloaded manually");
-        
-        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+        const decoded = await ctx.decodeAudioData(arrayBuf);
 
         if (this._pendingOnlineSongLoadKey !== songKey) return;
 
@@ -225,18 +253,31 @@ class AudioManager {
         this._pendingOnlineSongLoadOffset = 0;
         this._pendingOnlineSongFadeDuration = null;
 
+        const level = window.currentlevel;
+        if (!Array.isArray(level) || level[0] !== songKey) return;
+        let info;
+        try { info = JSON.parse(localStorage.getItem("wd.track." + songId)); } catch {}
+        const sameSong = window._onlineSongKey === songKey;
         window._onlineSongBuffer = decoded;
         window._onlineSongKey = songKey;
-        window._onlineSongTitle = songTitle;
-        window._onlineSongArtist = songArtist;
+        window._onlineSongTitle = info?.name || (sameSong && window._onlineSongTitle) || `Song #${songId}`;
+        window._onlineSongArtist = info?.artist || (sameSong && window._onlineSongArtist) || "Unknown";
+        level[3] = ["Local", window._onlineSongArtist];
+        if (nextFadeDuration !== null && nextFadeDuration !== undefined) {
+          this.fadeInMusic(nextFadeDuration);
+        } else {
+          this.startMusic(nextOffset);
+        }
+        this._pauseIfNeeded();
 
-        if (Array.isArray(window.currentlevel) && window.currentlevel[0] === songKey) {
-          window.currentlevel[3] = ["Local", songArtist];
-          if (nextFadeDuration !== null && nextFadeDuration !== undefined) {
-            this.fadeInMusic(nextFadeDuration);
-          } else {
-            this.startMusic(nextOffset);
-          }
+        // Older downloads may have no saved title. Backfill it off the playback path.
+        if (!info?.name && window.WD?.songInfo && globalThis.navigator?.onLine) {
+          window.WD.songInfo(songId).then(track => {
+            if (window.currentlevel !== level || window._onlineSongBuffer !== decoded) return;
+            window._onlineSongTitle = track.name;
+            window._onlineSongArtist = track.artist;
+            level[3] = ["Local", track.artist];
+          }).catch(() => {});
         }
       } catch (err) {
         if (this._pendingOnlineSongLoadKey === songKey) {
@@ -292,21 +333,21 @@ class AudioManager {
     this._disposeMusic();
     if (this._shouldUsePracticeSong()) {
       const practiceSongKey = "StayInsideMe";
-      if (this._scene.cache.audio.exists(practiceSongKey)) {
-        this._music = this._scene.sound.add(practiceSongKey, {
-          loop: true,
-          volume: this._effectiveVolume()
-        });
-        this._music.play();
-        if (savedKey === practiceSongKey && savedPosition > 0) {
-          this._music.seek = savedPosition;
-        }
-        this._setupAnalyser();
-        this._musicPlaying = true;
-        return;
+      if (!this._scene.cache.audio.exists(practiceSongKey)) return this._loadPracticeMusic();
+      this._music = this._scene.sound.add(practiceSongKey, {
+        loop: true,
+        volume: this._effectiveVolume()
+      });
+      this._music.play();
+      if (savedKey === practiceSongKey && savedPosition > 0) {
+        this._music.seek = savedPosition;
       }
+      this._setupAnalyser();
+      this._musicPlaying = true;
+      return;
     }
-    if (window._onlineSongBuffer && window._onlineSongKey === window.currentlevel?.[0]) {
+    if (this._pendingMusicLoadKey === "StayInsideMe") this._pendingMusicLoadKey = null;
+    if (window._onlineSongBuffer?.duration && window._onlineSongKey === window.currentlevel?.[0]) {
       const startOffset = this._getLevelSongStartOffset();
       this._playOnlineBuffer(window._onlineSongBuffer, startOffset + StartPosOffset);
       this._setupAnalyser();
@@ -430,6 +471,7 @@ class AudioManager {
   }
   startMenuMusic() {
     this._songClock = null;
+    this._pendingMusicLoadKey = this._pendingOnlineSongLoadKey = null;
     this._disposeMusic();
     this._music = this._scene.sound.add("menu_music", {
       loop: true,
@@ -480,20 +522,11 @@ class AudioManager {
     this._songClock = null;
     this._disposeMusic();
     if (this._shouldUsePracticeSong()) {
-      const practiceSongKey = "StayInsideMe";
-      if (this._scene.cache.audio.exists(practiceSongKey)) {
-        this._music = this._scene.sound.add(practiceSongKey, {
-          loop: true,
-          volume: 0
-        });
-        this._music.play();
-        this._setupAnalyser();
-        this._musicPlaying = true;
-        return;
-      }
+      this.startMusic();
+      return;
     }
     
-    if (window._onlineSongBuffer && window._onlineSongKey === window.currentlevel?.[0]) {
+    if (window._onlineSongBuffer?.duration && window._onlineSongKey === window.currentlevel?.[0]) {
       const startOffset = this._getLevelSongStartOffset();
       this._playOnlineBuffer(window._onlineSongBuffer, startOffset);
       if (this._onlineGain) {

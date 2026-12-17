@@ -302,32 +302,6 @@
 .wd-tower-stage .door { border-radius: 48% 48% 6% 6% }
 .wd-tower-stage .wraith:is(:hover,:focus-visible) { backdrop-filter: brightness(6) }
 .wd-tower-stage:not(.ready) .wraith::after { content: '?' }
-.gj-sheet .wd-wraith-title,
-.gj-sheet.wd-secret header h2:first-child,
-.gj-sheet.wd-secret > section:not(.wd-wraith-panel),
-.gj-sheet.wd-secret footer button { display: none }
-.gj-sheet.wd-secret .wd-wraith-title { display: block; order: -1; margin: auto }
-.gj-sheet.wd-secret {
-  background: radial-gradient(ellipse at 50% 35%, #513780, #1a102e 76%);
-  box-shadow: inset 0 0 0 3px #9589b6, inset 0 0 0 8px #28213e, 0 4px #090410;
-}
-.wd-secret .wd-wraith-panel { text-align: center; background: #0f0a2066 }
-.wd-wraith-form { display: grid; justify-items: center; gap: 12px }
-.wd-wraith-form input { width: min(100%, 320px); text-align: center; background: #0d081e; border-color: #8874ab }
-.wd-wraith-form .wd-wraith-submit {
-  width: clamp(75px, 20vmin, 164px);
-  position: relative;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  padding: 0;
-  filter: drop-shadow(0 4px 3px #0009);
-}
-.wd-wraith-submit img { display: block; width: 100% }
-.wd-wraith-submit img + img { position: absolute; width: 58%; left: 21%; top: 29% }
-.wd-wraith-submit:hover img + img { filter: brightness(1.5) drop-shadow(0 0 8px #47e4ff) }
-.wd-wraith-panel p { color: #d3c5ea; font-size: .86em }
-.wd-wraith-panel .row { justify-content: space-between; padding: 4px }
 .wd-tower-stage .wd-tower-target:is(:hover,:focus-visible) {
   background: radial-gradient(ellipse, #83e8ff4a, transparent 72%);
 }

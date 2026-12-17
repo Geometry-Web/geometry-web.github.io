@@ -3,12 +3,17 @@
     "version": "1.0.0",
     "description": "Web Dashers is a fan-made browser mod of the Geometry Dash Web Demo. It features the main levels, a built-in level creator, and a level search to play online levels. The project is actively in development, with more features and updates planned.",
     "scripts": {
+        "build": "node tools/build.mjs",
+        "bench": "node tools/bench.mjs",
         "test": "node --test tests/*.test.mjs"
     },
     "devDependencies": {
+        "dxt-js": "0.0.3",
         "fflate": "^0.8.4",
         "playwright-core": "^1.66.0",
+        "pngjs": "7.0.0",
         "serve": "^14.2.8",
-        "serve-handler": "^6.1.8"
+        "serve-handler": "^6.1.8",
+        "vite": "8.4.4"
     }
 }

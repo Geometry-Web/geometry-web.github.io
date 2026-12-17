@@ -657,6 +657,7 @@ class PlayerObject {
     this._lastCollisionWorldX = null;
     this._lastCollisionWorldY = null;
     this._touchingOrbObjects = new Set();
+    this._nextOrbTouches = new Set();
     this._ignoreTeleportUntilClear = false;
     this._invertPlayerColors = false;
     this._deathBurstEmitter = null;
@@ -5405,7 +5406,7 @@ if (this.p.isFlying || this.p.isUfo) {
     let _snappedSlopeThisFrame = false;
     let _slopeTangentThisFrame = 0;
     let _slopeBlockedThisStep = false;
-    const _0x198534 = this._gameLayer.getNearbySectionObjects(pieceWidth);
+    const _0x198534 = this._gameLayer.getPlayerCandidates(pieceWidth, playersY, this);
     this._waveSlideActive = false;
     if (this.p.isWave) {
       for (let dObj of _0x198534) {
@@ -5421,7 +5422,8 @@ if (this.p.isFlying || this.p.isUfo) {
       }
     }
     const _stepDashPress = this.p.isDashing ? Math.abs(this.p.dashYVelocity || 0) : 0;
-    const _currentOrbTouches = new Set();
+    const _currentOrbTouches = this._nextOrbTouches;
+    _currentOrbTouches.clear();
     for (let gameObj of _0x198534) {
       if (gameObj._bpRot !== gameObj.rotationDegrees || gameObj._bpW !== gameObj.w || gameObj._bpH !== gameObj.h) {
         const rad = gameObj.rotationDegrees * Math.PI / 180;
@@ -5458,6 +5460,11 @@ if (this.p.isFlying || this.p.isUfo) {
         const _dy = playersY - gameObj.y;
         _broadPhaseHit = (_dx * _dx + _dy * _dy) <= (gameObj.hitbox_radius + _broadSize) * (gameObj.hitbox_radius + _broadSize);
       } else if (_rotatedHazard) {
+          // Keep the exact SAT test for potential contacts. A rotating
+          // player's projected extent cannot exceed its half-diagonal.
+          const reach = Math.SQRT2 * _broadSize;
+          if (Math.abs(pieceWidth - gameObj.x) > reach + rotatedHalfWidth ||
+              Math.abs(playersY - gameObj.y) > reach + rotatedHalfHeight) continue;
           const playerRotation = this.p.isWave ? 0 : -this._rotation * 180 / Math.PI;
           _broadPhaseHit = this._rotatedRectanglesOverlap(
               pieceWidth, playersY,
@@ -6460,6 +6467,7 @@ if (this.p.isFlying || this.p.isUfo) {
     this._prevSlopeAngle = this._activeSlopeAngle;
     this._lastCollisionWorldX = pieceWidth;
     this._lastCollisionWorldY = this.p.y;
+    this._nextOrbTouches = this._touchingOrbObjects;
     this._touchingOrbObjects = _currentOrbTouches;
     this.p.wasUpKeyDown = this.p.upKeyDown;
     if (this.p.diedThisFrame == true && window.noClipAccuracy){
@@ -6574,7 +6582,8 @@ if (this.p.isFlying || this.p.isUfo) {
     if (window.showHitboxTrail) {
       const hitboxTrail = Array.isArray(this._hitboxTrail) ? this._hitboxTrail : [];
       this._hitboxTrail = hitboxTrail;
-      hitboxTrail.forEach((pos, index) => {
+      for (let index = 0; index < hitboxTrail.length; index++) {
+          const pos = hitboxTrail[((hitboxTrail.head || 0) + index) % hitboxTrail.length];
           const trailXRaw = pos.x - camX;
           const trailX = isFlipped ? screenWidth - trailXRaw : trailXRaw;
           const trailY = b(pos.y) + camY;
@@ -6599,17 +6608,12 @@ if (this.p.isFlying || this.p.isUfo) {
               const hw = entryHitboxSize / 2;
               const cos = Math.cos(pos.rotation ?? 0);
               const sin = Math.sin(pos.rotation ?? 0);
-              const corners = [
-                { x: cx - hw * cos + hw * sin, y: cy - hw * sin - hw * cos },
-                { x: cx + hw * cos + hw * sin, y: cy + hw * sin - hw * cos },
-                { x: cx + hw * cos - hw * sin, y: cy + hw * sin + hw * cos },
-                { x: cx - hw * cos - hw * sin, y: cy - hw * sin + hw * cos },
-              ];
+              const u = hw * cos, v = hw * sin;
               graphics.beginPath();
-              graphics.moveTo(corners[0].x, corners[0].y);
-              graphics.lineTo(corners[1].x, corners[1].y);
-              graphics.lineTo(corners[2].x, corners[2].y);
-              graphics.lineTo(corners[3].x, corners[3].y);
+              graphics.moveTo(cx - u + v, cy - v - u);
+              graphics.lineTo(cx + u + v, cy + v - u);
+              graphics.lineTo(cx + u - v, cy + v + u);
+              graphics.lineTo(cx - u - v, cy - v + u);
               graphics.closePath();
               graphics.strokePath();
             }
@@ -6625,7 +6629,7 @@ if (this.p.isFlying || this.p.isUfo) {
             graphics.lineStyle(1, hexToHexadecimal("0000ff"), 1);
             graphics.strokeRect(trailX - waveInner, trailY - waveInner, waveInner * 2, waveInner * 2);
           }
-      });
+      }
     }
 
     // comments so its easier for other people to read ts

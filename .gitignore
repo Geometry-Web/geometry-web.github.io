@@ -3,3 +3,4 @@
 /server.js
 *.env*
 /assets/data/gd-pages.partial.json
+/dist

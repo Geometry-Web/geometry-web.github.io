@@ -1,15 +1,43 @@
-importScripts('../libs/pako.min.js')
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const limit = 32 * 1024 * 1024
+function ensurePako() {
+  if (!self.pako) importScripts('../libs/pako.min.js')
+}
 function decode(s) {
+  if (Uint8Array.fromBase64 && !/[+/]/.test(s))
+    return Uint8Array.fromBase64(s, { alphabet: 'base64url' })
   return Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
 }
 function encode(data) {
+  if (data.toBase64) return data.toBase64({ alphabet: 'base64url' })
   let binary = ''
   for (let i = 0; i < data.length; i += 16384) binary += String.fromCharCode(...data.subarray(i, i + 16384))
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_')
 }
-function inflate(bytes) {
+async function inflate(bytes) {
+  if (self.DecompressionStream) {
+    const decoder = new TextDecoder('utf-8', { fatal: true })
+    const kind = bytes[0] === 31 && bytes[1] === 139 ? 'gzip' : 'deflate'
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(kind)).getReader()
+    let size = 0
+    const text = []
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) return text.join('') + decoder.decode()
+        size += value.byteLength
+        if (size > limit) throw Error('Expanded file exceeds 32 MiB')
+        text.push(decoder.decode(value, { stream: true }))
+      }
+    } catch (error) {
+      await reader.cancel().catch(() => {})
+      if (size > limit) throw error
+      // Some browsers reject valid concatenated gzip members. Reuse the
+      // original bounded parser for legacy files and its integrity checks.
+    }
+  }
+  ensurePako()
+  const decoder = new TextDecoder('utf-8', { fatal: true })
   const stream = new pako.Inflate()
   const parts = []
   let length = 0
@@ -22,15 +50,91 @@ function inflate(bytes) {
     throw Error('Invalid or incomplete compressed data')
   return parts.join('') + decoder.decode()
 }
-function unpack(bytes) {
+async function unpack(bytes) {
   if (bytes.length > limit) throw Error('File exceeds 32 MiB')
   if (bytes[0] === 80 && bytes[1] === 75)
     throw Error('ZIP/GMD2 archives are unsupported. Extract a single XML level.')
-  if (bytes[0] === 31 && bytes[1] === 139) return { data: inflate(bytes), encoding: 'gzip' }
+  if (bytes[0] === 31 && bytes[1] === 139) return { data: await inflate(bytes), encoding: 'gzip' }
   const data = decoder.decode(bytes).replace(/\0+$/, '').trim()
   if (data.startsWith('<') || data.includes(';') || data.startsWith('{')) return { data, encoding: 'UTF-8' }
-  return { data: inflate(decode(data)), encoding: 'base64 + deflate/gzip' }
+  return { data: await inflate(decode(data)), encoding: 'base64 + deflate/gzip' }
 }
+const known = new Set(
+  '1 2 3 4 5 6 7 8 9 10 11 13 15 17 19 20 21 22 23 24 25 28 29 30 31 32 33 35 41 42 43 44 51 54 56 57 58 59 61 62 63 64 67 71 80 85 87 96 120 128 129 131 132 302 303 371 kWD kA2 kA3 kA4 kA8 kA11 kA28'.split(
+    ' ',
+  ),
+)
+let scanner
+function loadScanner() {
+  if (!self.WebAssembly || !TextEncoder.prototype.encodeInto) return null
+  return scanner ??= fetch('level-scan.wasm?v=1')
+    .then(response => response.ok ? response.arrayBuffer() : Promise.reject())
+    .then(bytes => WebAssembly.compile(bytes))
+    .catch(() => null)
+}
+
+async function scanLevel(module, data, play) {
+  // Start fetching in parallel with inflate. On a slow or offline visit
+  // cap the extra wait, then keep the compiler running for the next load.
+  let timer
+  const budget = new Promise(resolve => {
+    timer = setTimeout(resolve, Math.min(16, data.length / 100000))
+  })
+  const compiled = await Promise.race([module, budget])
+  clearTimeout(timer)
+  if (!compiled) return null
+  const first = data.indexOf(';')
+  if (first < 0) return null
+  const header = data.slice(0, first)
+  if (header && !/^k\w+,/.test(header)) throw Error('Unrecognized level header')
+  const ids = new Set()
+  const unknown = new Set()
+  function record(offset, length, isId) {
+    const text = data.slice(offset - input, offset - input + length)
+    if (isId) {
+      if (!/^(?:\d+|[\w.-]+:[\w.-]+)$/.test(text)) return false
+      if (!play) ids.add(text)
+    } else {
+      if (!/^(?:\d+|k\w+)$/.test(text)) return false
+      if (!play && !known.has(text)) unknown.add(text)
+    }
+    return true
+  }
+  const wasm = new WebAssembly.Instance(compiled, { codec: { record } }).exports
+  const input = wasm.input()
+  const end = input + data.length
+  const coordinates = (end + 8) & ~7
+  function reserve(bytes) {
+    const pages = Math.ceil((bytes - wasm.memory.buffer.byteLength) / 65536)
+    if (pages > 0) wasm.memory.grow(pages)
+  }
+  reserve(coordinates)
+  const bytes = new Uint8Array(wasm.memory.buffer, input, data.length)
+  const encoded = new TextEncoder().encodeInto(data, bytes)
+  if (encoded.read !== data.length) return null // Keep UTF-16 row offsets exact.
+  new Uint8Array(wasm.memory.buffer)[end] = 59
+  const count = wasm.delimiters(end)
+  if (count > 300001) throw Error('Maximum 300,000 objects')
+  const order = coordinates + count * 16
+  if (!play) reserve(order + count * 8)
+  const n = wasm.scan(input + first + 1, end, coordinates, play ? 0 : order)
+  if (n < 0) return null
+  if (play) return { header, body: data.slice(first + 1) }
+  const points = new Float64Array(wasm.memory.buffer, coordinates, count * 2).slice()
+  const sorted = new Uint32Array(wasm.memory.buffer, order, n).slice()
+  let minY = Infinity, maxY = -Infinity
+  for (let i = 0; i < sorted.length; ++i) {
+    const y = points[sorted[i] * 2 + 1]
+    minY = Math.min(minY, y)
+    maxY = Math.max(maxY, y)
+  }
+  return {
+    header, body: data.slice(first + 1), points, sorted,
+    minY: n ? minY : 0, maxY: n ? maxY : 0,
+    unknown: [...unknown], ids: [...ids],
+  }
+}
+
 function parse(data) {
   if (!data.includes(';')) throw Error('Missing level settings separator')
   let delimiters = 0
@@ -42,11 +146,6 @@ function parse(data) {
   if (header && !/^k\w+,/.test(header)) throw Error('Unrecognized level header')
   const unknown = new Set(),
     ids = new Set()
-  const known = new Set(
-    '1 2 3 4 5 6 7 8 9 10 11 13 15 17 19 20 21 22 23 24 25 28 29 30 31 32 33 35 41 42 43 44 51 54 56 57 58 59 61 62 63 64 67 71 80 85 87 96 120 128 129 131 132 302 303 371 kWD kA2 kA3 kA4 kA8 kA11 kA28'.split(
-      ' ',
-    ),
-  )
   const points = new Float64Array(rows.length * 2),
     order = []
   let minY = Infinity,
@@ -89,10 +188,10 @@ function parse(data) {
     ids: [...ids],
   }
 }
-onmessage = ({ data: { op, value } }) => {
+onmessage = async ({ data: { op, value } }) => {
   try {
     if (op === 'geode') {
-      importScripts('../libs/fflate.min.js')
+      if (!self.fflate) importScripts('../libs/fflate.min.js')
       const seen = new Set()
       const files = fflate.unzipSync(value, {
         filter: (entry) => {
@@ -111,11 +210,16 @@ onmessage = ({ data: { op, value } }) => {
       }
       return postMessage({ manifest, logo: files['logo.png'] })
     }
+    if (op === 'lines' || op === 'pack') ensurePako()
     if (op === 'lines') return postMessage(encode(pako.gzip(value.join(';'))))
     if (op === 'pack') return postMessage(encode(pako.gzip(value)))
-    const { data, encoding } = unpack(value)
+    const module = value.length > 16384 && loadScanner()
+    const play = op === 'play'
+    if (typeof value === 'string' && value.length > limit) throw Error('File exceeds 32 MiB')
+    const { data, encoding } = await unpack(typeof value === 'string' ? new TextEncoder().encode(value) : value)
     if (data.startsWith('<') || data.startsWith('{')) return postMessage({ data, encoding })
-    const result = parse(data)
+    const result = (module && await scanLevel(module, data, play)) || parse(data)
+    if (play) return postMessage({ header: result.header, body: result.body, rows: result.rows })
     postMessage({ ...result, encoding }, [result.points.buffer, result.sorted.buffer])
   } catch (e) {
     postMessage({ error: e.message || String(e) })

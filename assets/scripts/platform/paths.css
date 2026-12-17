@@ -159,6 +159,7 @@
 }
 .path-score img { width: 2.8cqw }
 .wd-paths .path-activate, .path-active { top: 115%; font-size: clamp(14px, 2.1cqw, 30px) }
+.path-activate canvas, .path-active canvas { display: block; height: 1em }
 .path-active { color: #a0ff36; text-shadow: 0 2px 2px #000 }
 .path-explanation {
   position: absolute;

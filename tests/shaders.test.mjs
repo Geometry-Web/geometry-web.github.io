@@ -82,6 +82,12 @@ test('one camera pass processes concurrent effects and releases resources on res
   state.restrictedShader = true
   stepShaders(level, state, 0)
   assert.equal(camera.getPostPipeline().active, false)
+  const originalPass = camera.getPostPipeline()
+  resetShaders(level, state, true)
+  assert.equal(originalPass.active, false)
+  stepShaders(level, checkpoint, 0)
+  assert.equal(camera.getPostPipeline(), originalPass)
+  assert.equal(originalPass.active, true)
   resetShaders(level, state)
   assert.equal(camera.postPipelines.length, 0)
   assert.equal(events.listenerCount('shutdown'), 0)

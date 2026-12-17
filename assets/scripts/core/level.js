@@ -114,6 +114,35 @@ const LEGACY_19_COLOR_CHANNELS = {
   8: 1003
 };
 
+function parsedScale(raw) {
+  if (raw === undefined) return null;
+  const value = parseFloat(raw);
+  return Number.isFinite(value) && value !== 0 ? value : null;
+}
+
+function parsedNumber(raw, fallback) {
+  if (raw === undefined) return fallback;
+  const value = parseFloat(raw);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+// Most records have no groups or a single group. Only allocate a deduplication
+// set for compound memberships, keeping legacy group 33 before property 57.
+function parsedGroups(legacy, groups) {
+  if (!legacy && !groups) return "";
+  const raw = legacy && groups ? legacy + "." + groups : legacy || groups;
+  if (!raw.includes(".")) {
+    const id = parseInt(raw, 10);
+    return Number.isFinite(id) && id > 0 ? String(id) : "";
+  }
+  const ids = new Set();
+  for (const part of raw.split(".")) {
+    const id = parseInt(part, 10);
+    if (Number.isFinite(id) && id > 0) ids.add(id);
+  }
+  return Array.from(ids).join(".");
+}
+
 function parseObject(objectString) {
   let objectParts = objectString.split(",");
   let objectData = {};
@@ -124,39 +153,20 @@ function parseObject(objectString) {
   }
   const key = objectData[1] || "0";
   const objectId = key.includes(":") ? (WD.itemId(key) || key) : parseInt(key,10);
-  const readScale = (raw) => {
-    const value = parseFloat(raw);
-    return Number.isFinite(value) && value !== 0 ? value : null;
-  };
-  const uniformScale = readScale(objectData[32]) ?? 1;
-  const objectScaleX = readScale(objectData[128]) ?? uniformScale;
-  const objectScaleY = readScale(objectData[129]) ?? uniformScale;
-  let objectColor1 = parseInt(objectData[21] || "0", 10);
-  let objectColor2 = parseInt(objectData[22] || "0", 10);
-  const legacyColorId = LEGACY_19_COLOR_CHANNELS[parseInt(objectData[19] || "0", 10)];
+  const uniformScale = parsedScale(objectData[32]) ?? 1;
+  const objectScaleX = parsedScale(objectData[128]) ?? uniformScale;
+  const objectScaleY = parsedScale(objectData[129]) ?? uniformScale;
+  let objectColor1 = objectData[21] ? parseInt(objectData[21], 10) : 0;
+  let objectColor2 = objectData[22] ? parseInt(objectData[22], 10) : 0;
+  const legacyColorId = LEGACY_19_COLOR_CHANNELS[objectData[19] ? parseInt(objectData[19], 10) : 0];
   if (legacyColorId !== undefined) {
     objectColor1 = legacyColorId;
     objectColor2 = 0;
   }
-  const rawGroupValues = [];
-  const readFloat = (key, fallback) => {
-    const value = parseFloat(objectData[key]);
-    return Number.isFinite(value) ? value : fallback;
-  };
-  const addRawGroups = (rawValue) => {
-    String(rawValue ?? "")
-      .split(".")
-      .map(value => parseInt(value, 10))
-      .filter(value => Number.isFinite(value) && value > 0)
-      .forEach(value => rawGroupValues.push(value));
-  };
-  addRawGroups(objectData[33]);
-  addRawGroups(objectData[57]);
-  const groupString = [...new Set(rawGroupValues)].join(".");
-
-  const baseRotation = readFloat(6, 0);
-  const rotationX = readFloat(131, baseRotation);
-  const rotationY = readFloat(132, baseRotation);
+  const groupString = parsedGroups(objectData[33], objectData[57]);
+  const baseRotation = parsedNumber(objectData[6], 0);
+  const rotationX = parsedNumber(objectData[131], baseRotation);
+  const rotationY = parsedNumber(objectData[132], baseRotation);
   
 
   const warp = ((rotationY - rotationX) % 360 + 540) % 360 - 180;
@@ -176,14 +186,14 @@ function parseObject(objectString) {
       scaleX: objectScaleX,
       scaleY: objectScaleY,
       warp: warp,
-      editorLayer: parseInt(objectData[20] || "0", 10),
-      zLayer: parseInt(objectData[24] || "0", 10),
-      zOrder: parseInt(objectData[25] || "0", 10),
-      editorLayer2: parseInt(objectData[61] || "0", 10),
+      editorLayer: objectData[20] ? parseInt(objectData[20], 10) : 0,
+      zLayer: objectData[24] ? parseInt(objectData[24], 10) : 0,
+      zOrder: objectData[25] ? parseInt(objectData[25], 10) : 0,
+      editorLayer2: objectData[61] ? parseInt(objectData[61], 10) : 0,
       groups: groupString,
       color1: objectColor1,
       color2: objectColor2,
-      text: _decodeTextObjectString(objectData[31] ?? objectData["31"] ?? ""),
+      text: _decodeTextObjectString(objectData[31]),
       gameMode: parseInt(objectData['kA2'] ?? '0', 10),
       miniMode: parseInt(objectData['kA3'] ?? '0', 10),
       speed: parseInt(objectData['kA4'] ?? '0', 10),
@@ -969,6 +979,7 @@ window.LevelObject = class LevelObject {
     this._flatNeedsSort = false;
     this._spawnOrderCounter = 0;
     this._collisionSections = [];
+    this._collisionRevision = 0;
     this._nearbyBuffer = [];
     this._visMinSec = -1;
     this._visMaxSec = -1;
@@ -1098,6 +1109,7 @@ window.LevelObject = class LevelObject {
       }
     }
 
+    if (collidersToRemove.length) this._collisionRevision = (this._collisionRevision || 0) + 1;
     for (const collider of collidersToRemove) {
       if (!collider) continue;
       const sectionIndex = Number.isInteger(collider._eeCollisionSectionIndex) ? collider._eeCollisionSectionIndex : null;
@@ -1216,33 +1228,44 @@ window.LevelObject = class LevelObject {
   _normalizeTeleportPortals(levelObjects) {
     if (!Array.isArray(levelObjects)) return [];
 
-    const normalized = [];
+    // Most levels have no standalone exits. Only copy the object array
+    // when something actually has to be removed.
+    let normalized = null;
     const standaloneExitPortals = [];
-
-    for (const obj of levelObjects) {
-      if (!obj) continue;
-      if (parseInt(obj.id ?? 0, 10) === 749) {
-        standaloneExitPortals.push(obj);
-      } else {
-        normalized.push(obj);
+    for (let i = 0; i < levelObjects.length; i++) {
+      const obj = levelObjects[i];
+      if (obj && parseInt(obj.id ?? 0, 10) !== 749) {
+        if (normalized) normalized.push(obj);
+        continue;
       }
+      if (!normalized) normalized = levelObjects.slice(0, i);
+      if (obj) standaloneExitPortals.push(obj);
     }
+    if (!standaloneExitPortals.length) return normalized || levelObjects;
 
+    // Index each distinct entrance X once. The original file order wins
+    // ties, both for duplicates and for exits halfway between two portals.
+    const byX = new Map();
+    for (let i = 0; i < normalized.length; i++) {
+      const obj = normalized[i];
+      if (parseInt(obj.id ?? 0, 10) !== 747) continue;
+      const x = parseFloat(obj.x ?? obj._raw?.[2] ?? 0) || 0;
+      if (!byX.has(x)) byX.set(x, { x, obj, i });
+    }
+    const entries = [...byX.values()].sort((a, b) => a.x - b.x);
     for (const exitObj of standaloneExitPortals) {
-      const exitX = parseFloat(exitObj.x ?? exitObj._raw?.[2] ?? exitObj._raw?.["2"] ?? 0) || 0;
-      let enterObj = null;
-      let bestDistance = Infinity;
-
-      for (const candidate of normalized) {
-        if (!candidate || parseInt(candidate.id ?? 0, 10) !== 747) continue;
-        const candidateX = parseFloat(candidate.x ?? candidate._raw?.[2] ?? candidate._raw?.["2"] ?? 0) || 0;
-        const distance = Math.abs(candidateX - exitX);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          enterObj = candidate;
-        }
+      const exitX = parseFloat(exitObj.x ?? exitObj._raw?.[2] ?? 0) || 0;
+      let lo = 0, hi = entries.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (entries[mid].x < exitX) lo = mid + 1;
+        else hi = mid;
       }
-
+      const left = entries[lo - 1], right = entries[lo];
+      const a = left ? exitX - left.x : Infinity;
+      const b = right ? right.x - exitX : Infinity;
+      if (!Number.isFinite(Math.min(a, b))) continue;
+      const enterObj = (a < b || (a === b && left.i < right.i) ? left : right).obj;
       if (enterObj) {
         const enterY = parseFloat(enterObj.y ?? enterObj._raw?.[3] ?? enterObj._raw?.["3"] ?? 0) || 0;
         const exitY = parseFloat(exitObj.y ?? exitObj._raw?.[3] ?? exitObj._raw?.["3"] ?? enterY) || enterY;
@@ -1250,28 +1273,28 @@ window.LevelObject = class LevelObject {
         enterObj._raw = enterObj._raw || {};
         if (window.isEditor) enterObj._wdExitOffset = String(yOffset);
         enterObj._raw[54] = String(yOffset);
-        enterObj._raw["54"] = String(yOffset);
       }
     }
 
-    return normalized.filter(Boolean);
+    return normalized;
   }
 
   _getLevelObjectGroupIds(levelObj) {
+    const primary = levelObj?._raw?.[33], groups = levelObj?._raw?.[57];
+    if (!primary && !groups && !levelObj?.groups) return [];
     const values = [];
     const addRawGroups = (rawGroups) => {
-      String(rawGroups ?? "")
-        .split(".")
-        .map(value => parseInt(value, 10))
-        .filter(value => Number.isFinite(value) && value > 0)
-        .forEach(value => values.push(value));
+      if (!rawGroups) return;
+      for (const value of String(rawGroups).split(".")) {
+        const id = parseInt(value, 10);
+        if (Number.isFinite(id) && id > 0) values.push(id);
+      }
     };
 
-    addRawGroups(levelObj?._raw?.[33] ?? levelObj?._raw?.["33"]);
-    addRawGroups(levelObj?._raw?.[57] ?? levelObj?._raw?.["57"]);
-    addRawGroups(levelObj?.groups);
-
-    return [...new Set(values)];
+    addRawGroups(primary);
+    addRawGroups(groups);
+    if (levelObj.groups !== groups) addRawGroups(levelObj.groups);
+    return values.length < 2 ? values : [...new Set(values)];
   }
 
   _parseSingleTriggerGroupId(value, fallback = 0) {
@@ -1555,7 +1578,7 @@ window.LevelObject = class LevelObject {
   _loadSecretCoinProgress() {
     if (!this._isOfficialLevel()) return new Set();
     try {
-      const saved = JSON.parse(localStorage.getItem(this._secretCoinProgressKey()) || "[]");
+      const saved = JSON.parse(window.WDStore.getItem(this._secretCoinProgressKey()) || "[]");
       return new Set(Array.isArray(saved) ? saved.slice(0, SECRET_COIN_MAX_PER_LEVEL).map(String) : []);
     } catch (_error) {
       return new Set();
@@ -1565,7 +1588,7 @@ window.LevelObject = class LevelObject {
   _loadUserCoinProgress() {
     if (window.isEditor || this._isOfficialLevel()) return new Set();
     try {
-      const saved = JSON.parse(localStorage.getItem(this._userCoinProgressKey()) || "[]");
+      const saved = JSON.parse(window.WDStore.getItem(this._userCoinProgressKey()) || "[]");
       return new Set(Array.isArray(saved) ? saved.slice(0, SECRET_COIN_MAX_PER_LEVEL).map(String) : []);
     } catch (_error) {
       return new Set();
@@ -1670,17 +1693,17 @@ window.LevelObject = class LevelObject {
     for (const id of newlyCollected) saved.add(id);
     if (!newlyCollected.length) return;
 
-    localStorage.setItem(this._secretCoinProgressKey(), JSON.stringify([...saved].slice(0, SECRET_COIN_MAX_PER_LEVEL)));
+    window.WDStore.setItem(this._secretCoinProgressKey(), JSON.stringify([...saved].slice(0, SECRET_COIN_MAX_PER_LEVEL)));
     const collectedSlots = this._coinSprites
       .filter(sprite => sprite?._secretCoinId !== undefined && saved.has(String(sprite._secretCoinId)))
       .map(sprite => sprite._secretCoinSlot)
       .filter(slot => Number.isInteger(slot))
       .slice(0, SECRET_COIN_MAX_PER_LEVEL);
-    localStorage.setItem(`${this._secretCoinProgressKey()}_slots`, JSON.stringify(collectedSlots));
+    window.WDStore.setItem(`${this._secretCoinProgressKey()}_slots`, JSON.stringify(collectedSlots));
     this._secretCoinCompleted = saved;
     this._scene._totalsecretcoins = (this._scene._totalsecretcoins || 0) + newlyCollected.length;
     window._totalsecretcoins = this._scene._totalsecretcoins;
-    localStorage.setItem("gd_totalsecretcoins", String(this._scene._totalsecretcoins));
+    window.WDStore.setItem("gd_totalsecretcoins", String(this._scene._totalsecretcoins));
     for (const sprite of this._coinSprites) {
       if (sprite?._secretCoinId !== undefined && saved.has(String(sprite._secretCoinId))) {
         this._setSecretCoinAnimation(sprite, true);
@@ -1698,17 +1721,17 @@ window.LevelObject = class LevelObject {
     for (const id of newlyCollected) saved.add(id);
     if (!newlyCollected.length) return;
 
-    localStorage.setItem(this._userCoinProgressKey(), JSON.stringify([...saved].slice(0, SECRET_COIN_MAX_PER_LEVEL)));
+    window.WDStore.setItem(this._userCoinProgressKey(), JSON.stringify([...saved].slice(0, SECRET_COIN_MAX_PER_LEVEL)));
     const collectedSlots = this._coinSprites
       .filter(sprite => sprite?._userCoinId !== undefined && saved.has(String(sprite._userCoinId)))
       .map(sprite => sprite._userCoinSlot)
       .filter(slot => Number.isInteger(slot))
       .slice(0, SECRET_COIN_MAX_PER_LEVEL);
-    localStorage.setItem(`${this._userCoinProgressKey()}_slots`, JSON.stringify(collectedSlots));
+    window.WDStore.setItem(`${this._userCoinProgressKey()}_slots`, JSON.stringify(collectedSlots));
     this._userCoinCompleted = saved;
     this._scene._totalusercoins = (this._scene._totalusercoins || 0) + newlyCollected.length;
     window._totalusercoins = this._scene._totalusercoins;
-    localStorage.setItem("gd_totalusercoins", String(this._scene._totalusercoins));
+    window.WDStore.setItem("gd_totalusercoins", String(this._scene._totalusercoins));
     for (const sprite of this._coinSprites) {
       if (sprite?._userCoinId !== undefined && saved.has(String(sprite._userCoinId))) {
         this._setUserCoinAnimation(sprite, true);
@@ -3207,7 +3230,11 @@ window.LevelObject = class LevelObject {
       return objectDef;
     }
 
-    this._spawnTriggerEditorVisual(levelObj, objectDef, linkedObjectId);
+    // Trigger logic above is shared. The editor (including its playtest)
+    // owns the hidden guide graphics, bitmap labels and selection handles.
+    if (window.isEditor || scene?._editorPlaytestActive) {
+      this._spawnTriggerEditorVisual(levelObj, objectDef, linkedObjectId);
+    }
     return objectDef;
   }
 
@@ -4294,11 +4321,6 @@ window.LevelObject = class LevelObject {
 
     this.unrecognizedIds=[...unknownObjectIds];
 
-    const colTypeCounts = {};
-    for (const obj of this.objects) {
-      colTypeCounts[obj.type] = (colTypeCounts[obj.type] || 0) + 1;
-    }
-
     this._timeWarpTriggers.sort((a, b) => a.x - b.x);
     this._spawnTriggers.sort((a, b) => a.x - b.x);
     this._colorTriggers.sort((a, b) => a.x - b.x);
@@ -4322,7 +4344,9 @@ window.LevelObject = class LevelObject {
     this._collisionTriggers.sort((a, b) => a.x - b.x);
     this._buildTouchColorTriggers();
 
-    for (let si = 0; si < this._sectionContainers.length; si++) {
+    // Gameplay's hidden sections are storage only. Visible sprites are
+    // sorted together in _sortFlatContainers after the camera moves them.
+    if (!this._flatDepth) for (let si = 0; si < this._sectionContainers.length; si++) {
       const sc = this._sectionContainers[si];
       if (sc) {
         if (sc.normal && sc.normal.list && sc.normal.list.length > 1) sc.normal.sort("depth");
@@ -4604,6 +4628,16 @@ window.LevelObject = class LevelObject {
   }
   _ensureSectionContainer(sectionIndex) {
     if (!this._sectionContainers[sectionIndex]) {
+      // Adjacent sparse sections can share their offscreen containers. The
+      // camera still moves each section's own _sections[index] list, and
+      // active sprites are always depth-sorted in the visible layer.
+      if (this._flatDepth && sectionIndex % 8 !== 0) {
+        const previous = this._sectionContainers[sectionIndex - 1];
+        if (previous && previous.normal.length + previous.additive.length < 64) {
+          this._sectionContainers[sectionIndex] = previous;
+          return previous;
+        }
+      }
       const sectionContainer = {
         additive: this._scene.add.container(0, 0),
         normal: this._scene.add.container(0, 0)
@@ -4613,8 +4647,25 @@ window.LevelObject = class LevelObject {
       sectionContainer.normal.visible = sectionVisible;
       sectionContainer.additive._eeMirrorGroup = true;
       sectionContainer.normal._eeMirrorGroup = true;
-      this.additiveContainer.add(sectionContainer.additive);
-      this.container.add(sectionContainer.normal);
+      if (this._flatDepth) {
+        // Phaser inspects every direct child of a rendered container. Group
+        // the hidden storage so it skips entire runs of 128 sections. Keep
+        // normal and additive ancestry separate for transforms and cleanup.
+        const group = Math.floor(sectionIndex / 128);
+        const pages = this._sectionPages ||= [];
+        if (!pages[group]) {
+          const additive = this._scene.add.container(0, 0).setVisible(false);
+          const normal = this._scene.add.container(0, 0).setVisible(false);
+          this.additiveContainer.add(additive);
+          this.container.add(normal);
+          pages[group] = { additive, normal };
+        }
+        pages[group].additive.add(sectionContainer.additive);
+        pages[group].normal.add(sectionContainer.normal);
+      } else {
+        this.additiveContainer.add(sectionContainer.additive);
+        this.container.add(sectionContainer.normal);
+      }
       this._sectionContainers[sectionIndex] = sectionContainer;
     }
     return this._sectionContainers[sectionIndex];
@@ -4717,6 +4768,7 @@ window.LevelObject = class LevelObject {
     else targetContainer.add(sprite);
   }
   _addCollisionToSection(_0x3dce4b) {
+    this._collisionRevision++;
     const _0x5cad3c = Math.max(0, Math.floor(_0x3dce4b.x / 400));
     this._collisionSections[_0x5cad3c] ||= [];
     this._collisionSections[_0x5cad3c].push(_0x3dce4b);
@@ -4739,6 +4791,7 @@ window.LevelObject = class LevelObject {
       _0x3dce4b._eeCollisionSectionIndex = _0x5cad3c;
       return;
     }
+    this._collisionRevision++;
     if (_0x2b0fa1 >= 0 && Array.isArray(this._collisionSections?.[_0x2b0fa1])) {
       const section = this._collisionSections[_0x2b0fa1];
       const idx = section.indexOf(_0x3dce4b);
@@ -4929,7 +4982,11 @@ window.LevelObject = class LevelObject {
     const _0x1800fc = this._visMinSec;
     const _0xc31046 = this._visMaxSec;
     if (_0x1800fc < 0) {
-      for (let _0x47dbe1 = 0; _0x47dbe1 <= _0x1dce22; _0x47dbe1++) {
+      // Before the first flat container exists all sections are hidden.
+      // On reset, linked groups may still occupy it outside the camera.
+      const initialFlat = this._flatDepth && !this._flatContainers;
+      const end = initialFlat ? sliderHeight : _0x1dce22;
+      for (let _0x47dbe1 = initialFlat ? particleScale : 0; _0x47dbe1 <= end; _0x47dbe1++) {
         this._setSectionVisible(_0x47dbe1, _0x47dbe1 >= particleScale && _0x47dbe1 <= sliderHeight);
       }
       this._visMinSec = particleScale;
@@ -5042,6 +5099,51 @@ window.LevelObject = class LevelObject {
       }
     }
     return _0x28a7c0;
+  }
+  // The physics loop can take several substeps in one frame. Reuse its
+  // conservative 80px broad phase until this player crosses a cell boundary.
+  // Keep separate scratch space for dual players and nested spider queries.
+  getPlayerCandidates(x, y, player) {
+    if (window.isEditor || !Number.isFinite(x) || !Number.isFinite(y))
+      return this.getNearbySectionObjects(x);
+    const cellX = Math.floor(x / 80), cellY = Math.floor(y / 80);
+    const cache = player._collisionCell ||= { candidates: [], active: [] };
+    const candidates = cache.candidates;
+    if (cache.sections !== this._collisionSections || cache.version !== this._collisionRevision ||
+        cellX !== cache.x || cellY !== cache.y) {
+      cache.x = cellX;
+      cache.y = cellY;
+      cache.sections = this._collisionSections;
+      cache.version = this._collisionRevision;
+      candidates.length = 0;
+      const section = Math.max(0, Math.floor(x / 400));
+      const cx = cellX * 80 + 40, cy = cellY * 80 + 40;
+      for (let i = Math.max(0, section - 1); i <= section + 1; i++) {
+        const objects = this._collisionSections[i];
+        if (!objects) continue;
+        for (const col of objects) {
+          if (!col) continue;
+          // Group transforms can move, rotate and resize objects in place.
+          // Slopes, teleports and letter blocks can reach beyond the player's
+          // own hitbox, so retain them for the existing detailed checks.
+          if (!col._eeGroups?.length && col.type !== slopeType && col.type !== 'portal_teleport' &&
+              col.type !== sBlockType && col.type !== hBlockType) {
+            // 40px cell half-size + ceil(sqrt(2) * 30px) for a rotated cube.
+            const reach = 83 + (col.hitbox_radius ?? ((Math.abs(col.w) + Math.abs(col.h)) * 0.5));
+            if (Math.abs(col.x - cx) > reach || Math.abs(col.y - cy) > reach) continue;
+          }
+          candidates.push(col);
+        }
+      }
+    }
+    const active = cache.active;
+    let n = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const col = candidates[i];
+      if (!col.disabled && col.active !== false) active[n++] = col;
+    }
+    active.length = n;
+    return active;
   }
   checkEnterEffectTriggers(_0x5d0838) {
     while (this._enterEffectTriggerIdx < this._enterEffectTriggers.length) {
@@ -6927,14 +7029,30 @@ window.LevelObject = class LevelObject {
   _collisionBlocksTouch(idA, idB) {
     const scratch = this._collisionScratch || (this._collisionScratch = { x: 0, y: 0 });
     const blocks = this._collisionBlocks;
-    for (let i = 0; i < blocks.length; i++) {
-      const a = blocks[i];
+    let sources = blocks, targets = blocks;
+    if (blocks.length >= 16) {
+      let index = this._collisionBlockIndex;
+      if (index?.blocks !== blocks || index.length !== blocks.length) {
+        const ids = new Map();
+        for (const block of blocks) {
+          let list = ids.get(block.blockId);
+          if (!list) ids.set(block.blockId, list = []);
+          list.push(block);
+        }
+        index = this._collisionBlockIndex = { blocks, length: blocks.length, ids };
+      }
+      sources = index.ids.get(idA);
+      targets = index.ids.get(idB);
+      if (!sources || !targets) return false;
+    }
+    for (let i = 0; i < sources.length; i++) {
+      const a = sources[i];
       if (a.blockId !== idA || !this._isCollisionBlockEnabled(a)) continue;
       this._getCombinedGroupOffset(a, scratch);
       const ax = a.x + scratch.x;
       const ay = a.y + scratch.y;
-      for (let j = 0; j < blocks.length; j++) {
-        const b = blocks[j];
+      for (let j = 0; j < targets.length; j++) {
+        const b = targets[j];
         if (b === a || b.blockId !== idB || (!a.dynamic && !b.dynamic) || !this._isCollisionBlockEnabled(b)) continue;
         this._getCombinedGroupOffset(b, scratch);
         const reach = a.half + b.half;
@@ -7891,17 +8009,13 @@ window.LevelObject = class LevelObject {
     }
     this._secretCoinRunCollected.clear();
     this._userCoinRunCollected.clear();
-    for (const staticSpr of (this.objectSprites || []).flat()) {
-      if (staticSpr && staticSpr._beastStaticHidden) {
-        staticSpr.setVisible(false);
-      }
-    }
     for (let _0x5c5d9a of this._audioScaleSprites) {
       gdApplyEffectScale(_0x5c5d9a, 0.1);
     }
-        for (const objectSpriteList of this.objectSprites || []) {
+    for (const objectSpriteList of this.objectSprites || []) {
       if (!objectSpriteList) continue;
       for (const sprite of objectSpriteList) {
+        if (sprite?._beastStaticHidden) sprite.setVisible(false);
         if (sprite && sprite._isPortalGuide && sprite._portalOriginalFrame) {
           const originalFrameInfo = getAtlasFrame(this._scene, sprite._portalOriginalFrame);
           if (originalFrameInfo) {

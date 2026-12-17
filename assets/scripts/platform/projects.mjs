@@ -6,7 +6,8 @@ const levels = () => readLocal('created_levels')
 let database
 function db() {
   return (database ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('WebDashersProjects', 1)
+    const name = globalThis.WDStore?.dbName('WebDashersProjects') ?? 'WebDashersProjects'
+    const request = indexedDB.open(name, 1)
     request.onupgradeneeded = () => request.result.createObjectStore('files')
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -38,7 +39,7 @@ export async function prepare(scene, level) {
   await prepareItems(scene, data.items || [])
   if (!data.packed) throw Error('Empty level')
   if (data.packed.length > 60000) {
-    const parsed = await codec('unpack', encoder.encode(data.packed))
+    const parsed = await codec('play', data.packed)
     if (!parsed.rows) throw Error('Unexpected level format')
     // The next scene consumes the decoded rows once, without a second inflate.
     window._wdPrepared = { packed: data.packed, header: parsed.header, rows: parsed.rows }
@@ -285,7 +286,7 @@ export function collections(scene, query) {
   }
   button(p.inner, 'Import file', () => pickLevel(scene))
   // Allow users of the earlier release to retrieve their local projects.
-  if (indexedDB.databases)
+  if (!globalThis.WDStore?.id && indexedDB.databases)
     run(scene, async () => {
       if (!(await indexedDB.databases()).some((x) => x.name === 'WebDashersStudio')) return
       const req = indexedDB.open('WebDashersStudio')
@@ -397,7 +398,7 @@ async function addCopy(scene, level, data, source) {
 }
 export async function addOnlineCopy(scene, level) {
   const packed = level.levelString
-  const data = await codec('unpack', encoder.encode(packed))
+  const data = await codec('play', packed)
   if (!data.rows) throw Error('This download has no playable data.')
   return addCopy(scene, level, { packed, items: [] })
 }

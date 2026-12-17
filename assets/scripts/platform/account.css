@@ -1,0 +1,20 @@
+.gj-sheet.wd-account { width: min(670px, 94vw) }
+.wd-account section > p { font-size: .9em }
+.wd-account .wd-cloud {
+  background: linear-gradient(#25467d, #173361);
+  border: 2px solid #150f16;
+  box-shadow: inset 0 2px #ffffff35, 0 2px #502512;
+  text-shadow: 0 2px #0c152c;
+  border-radius: 13px;
+  padding: 12px 15px;
+  display: grid;
+  gap: 8px;
+}
+.wd-cloud p, .wd-cloud h3 { margin: 0 }
+.wd-cloud small { color: #daedff }
+.wd-cloud .row { gap: 8px }
+.wd-cloud button { font-size: .91em; padding: 7px 10px }
+.wd-cloud .row[inert] button { opacity: .6 }
+.wd-account .row:has(input) { align-items: end }
+.wd-account p:empty { display: none }
+.wd-account section > :last-child { margin-bottom: 0 }

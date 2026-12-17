@@ -120,14 +120,14 @@ export function gameButton(scene, container, x, y, label, callback, width = 128,
 }
 export function readLocal(key, initial = []) {
   try {
-    const value = JSON.parse(localStorage.getItem(key) ?? 'null') ?? initial
+    const value = JSON.parse((globalThis.WDStore || localStorage).getItem(key) ?? 'null') ?? initial
     return Array.isArray(initial) && !Array.isArray(value) ? initial : value
   } catch {
     return initial
   }
 }
 export function storeLocal(key, entries) {
-  localStorage.setItem(key, JSON.stringify(entries))
+  ;(globalThis.WDStore || localStorage).setItem(key, JSON.stringify(entries))
 }
 export const isOpen = () => !!visible
 

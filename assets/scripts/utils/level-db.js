@@ -3,7 +3,7 @@ window.LevelDB = {
   init: function () {
     return new Promise((resolve, reject) => {
       if (this.db) return resolve();
-      const req = indexedDB.open("GDLevelDB", 1);
+      const req = indexedDB.open(window.WDStore.dbName("GDLevelDB"), 1);
       req.onupgradeneeded = e => {
         e.target.result.createObjectStore("levels");
       };
@@ -20,7 +20,7 @@ window.LevelDB = {
       const tx = this.db.transaction("levels", mode);
       const req = action(tx.objectStore("levels"));
       tx.oncomplete = () => resolve(req ? req.result : undefined);
-      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     });
   },
   save: function (id, data) {
@@ -40,7 +40,7 @@ window.LevelDB = {
 (async () => {
   const key = "gd_saved_online_levels";
   try {
-    const saved = JSON.parse(localStorage.getItem(key) || "[]");
+    const saved = JSON.parse(window.WDStore.getItem(key) || "[]");
     const withData = saved.filter(sl => sl && sl.levelString);
     if (!withData.length) return;
     for (const sl of withData) {
@@ -51,9 +51,14 @@ window.LevelDB = {
         songOffset: sl.songOffset || 0
       });
     }
-    const latest = JSON.parse(localStorage.getItem(key) || "[]");
-    for (const sl of latest) delete sl.levelString;
-    localStorage.setItem(key, JSON.stringify(latest));
+    // A newer entry can arrive while these writes commit. Only remove data
+    // from localStorage when that exact level was copied to this profile.
+    const migrated = new Map(withData.map(sl => [String(sl.id), sl.levelString]));
+    const latest = JSON.parse(window.WDStore.getItem(key) || "[]");
+    for (const sl of latest) {
+      if (sl?.levelString && migrated.get(String(sl.id)) === sl.levelString) delete sl.levelString;
+    }
+    window.WDStore.setItem(key, JSON.stringify(latest));
   } catch (e) {
     console.warn("Saved level migration failed", e);
   }

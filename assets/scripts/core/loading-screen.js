@@ -286,7 +286,6 @@ class BootScene extends Phaser.Scene {
       this.load.atlas("SecretSheet", "assets/ui-graphics/sheets/SecretSheet.png", "assets/ui-graphics/sheets/SecretSheet.json");
       this.load.atlas("GJ_GameSheet03", "assets/ui-graphics/sheets/GJ_GameSheet03.png", "assets/ui-graphics/sheets/GJ_GameSheet03.json");
       this.load.atlas("GJ_GameSheet04", "assets/ui-graphics/sheets/GJ_GameSheet04.png", "assets/ui-graphics/sheets/GJ_GameSheet04.json");
-      this.load.atlas("GJ_EditorSheet01", "assets/ui-graphics/sheets/GJ_EditorSheet01.png", "assets/ui-graphics/sheets/GJ_EditorSheet01.json");
       this.load.atlas("GJ_GameSheetEditor", "assets/ui-graphics/sheets/GJ_GameSheetEditor.png", "assets/ui-graphics/sheets/GJ_GameSheetEditor.json");
       this.load.atlas("GJ_GameSheetGlow", "assets/ui-graphics/sheets/GJ_GameSheetGlow.png", "assets/ui-graphics/sheets/GJ_GameSheetGlow.json");
       this.load.atlas("GJ_GameSheetIcons", "assets/ui-graphics/sheets/GJ_GameSheetIcons.png", "assets/ui-graphics/sheets/GJ_GameSheetIcons.json");
@@ -299,8 +298,6 @@ class BootScene extends Phaser.Scene {
       this.load.atlas("player_ball_00", "assets/ui-graphics/sheets/player_ball_00.png", "assets/ui-graphics/sheets/player_ball_00.json");
       this.load.atlas("player_dart_00", "assets/ui-graphics/sheets/player_dart_00.png", "assets/ui-graphics/sheets/player_dart_00.json");
       this.load.atlas("CCControlColourPickerSpriteSheet-uhd", "assets/ui-graphics/sheets/CCControlColourPickerSpriteSheet-uhd.png", "assets/ui-graphics/sheets/CCControlColourPickerSpriteSheet-uhd.json");
-      this.load.atlas("PixelSheet_01-hd", "assets/ui-graphics/sheets/PixelSheet_01.png", "assets/ui-graphics/sheets/PixelSheet_01.json");
-      this.load.atlas("FireSheet_01-hd", "assets/ui-graphics/sheets/FireSheet_01-hd.png", "assets/ui-graphics/sheets/FireSheet_01-hd.json");
       this.load.atlas("GJ_ParticleSheet-uhd", "assets/ui-graphics/sheets/GJ_ParticleSheet.png", "assets/ui-graphics/sheets/GJ_ParticleSheet.json");
       this.load.image("bigFont", "assets/fonts/bigFont.png");
       this.load.text("bigFontFnt", "assets/fonts/bigFont.fnt");
@@ -326,36 +323,20 @@ class BootScene extends Phaser.Scene {
       this.load.image("tutorial_03", "assets/ui-graphics/sprites/tutorial_03.png");
       this.load.image("tutorial_04", "assets/ui-graphics/sprites/tutorial_04.png");
       this.load.image("tutorial_05", "assets/ui-graphics/sprites/tutorial_05.png");
-      this.load.image("tab1", "assets/ui-graphics/sprites/tab1.png");
-      this.load.image("tab2", "assets/ui-graphics/sprites/tab2.png");
-      this.load.image("tab3", "assets/ui-graphics/sprites/tab3.png");
-      this.load.image("tab4", "assets/ui-graphics/sprites/tab4.png");
-      this.load.image("tab5", "assets/ui-graphics/sprites/tab5.png");
-      this.load.image("tab6", "assets/ui-graphics/sprites/tab6.png");
-      this.load.image("tab7", "assets/ui-graphics/sprites/tab7.png");
-      this.load.image("tab8", "assets/ui-graphics/sprites/tab8.png");
       this.load.image("GJ_moveBtn", "assets/ui-graphics/sprites/GJ_moveBtn.png");
       this.load.image("GJ_moveSBtn", "assets/ui-graphics/sprites/GJ_moveSBtn.png");
       this.load.image("slidergroove2", "assets/ui-graphics/sprites/slidergroove2.png");
-      this.load.image("macroBot", "assets/ui-graphics/sprites/macroBot.png");
-      this.load.image("importMacro", "assets/ui-graphics/sprites/importMacro.png");
-      this.load.image("playbackMacro", "assets/ui-graphics/sprites/playbackMacro.png");
-      this.load.image("stopPlayback", "assets/ui-graphics/sprites/stopPlayback.png");
-      this.load.image("recordMacro", "assets/ui-graphics/sprites/recordMacro.png");
-      this.load.image("stopRecord", "assets/ui-graphics/sprites/stopRecord.png");
+      if (window.WD_MACROS) {
+        this.load.atlas("wd-macros", WD_MACROS.url, { frames: WD_MACROS.frames });
+      } else {
+        for (const key of ["macroBot", "importMacro", "playbackMacro", "stopPlayback", "recordMacro", "stopRecord"])
+          this.load.image(key, "assets/ui-graphics/sprites/" + key + ".png");
+      }
 
       // Level art is decoded on demand once the level header is available.
       this.load.image("groundSquare_00_001.png", "assets/game-sprites/game-ground/groundSquare_01_001.png");
       this.load.image("game_bg_0", "assets/game-sprites/game-bg/game_bg_01_001-hd.png");
       this.load.audio("menu_music", "assets/sound/music/menuLoop.mp3");
-      this.load.audio("StayInsideMe", "assets/sound/music/StayInsideMe.mp3");
-      this.load.audio("secretLoop", "assets/sound/music/secretLoop.mp3");
-      this.load.audio("secretLoop2", "assets/sound/music/secretLoop02.mp3");
-
-      /*for (const lvlarray of window.allLevels) {
-        this.load.text(lvlarray[2], "assets/levels/" + lvlarray[2].split("_")[1] + ".txt");
-        this.load.audio(lvlarray[0], "assets/sound/music/" + (lvlarray[4] ? lvlarray[4] : lvlarray[1].replaceAll(" ", "")) + ".mp3");
-      }*/
 
       this.load.audio("explode_11", "assets/sound/sfx/explode_11.ogg");
       this.load.audio("endStart_02", "assets/sound/sfx/endStart_02.ogg");
@@ -370,16 +351,14 @@ class BootScene extends Phaser.Scene {
       this.load.on("loaderror", () => {});
       this.load.once("complete", () => {
         if (sliderFill) sliderFill.width = 380;
-        this.time.delayedCall(200, () => {
-          const bigFontData = this.cache.text.get("bigFontFnt");
-          if (bigFontData) loadFont(this, "bigFont", bigFontData);
-          const gfd = this.cache.text.get("goldFontFnt");
-          if (gfd && !this.cache.bitmapFont.has("goldFont")) loadFont(this, "goldFont", gfd);
+        const bigFontData = this.cache.text.get("bigFontFnt");
+        if (bigFontData) loadFont(this, "bigFont", bigFontData);
+        const gfd = this.cache.text.get("goldFontFnt");
+        if (gfd && !this.cache.bitmapFont.has("goldFont")) loadFont(this, "goldFont", gfd);
 
-          localStorage.setItem('webdash_assets_loaded', 'true');
-          localStorage.setItem('webdash_last_load_time', Date.now().toString());
-          this.scene.start("GameScene");
-        });
+        localStorage.setItem('webdash_assets_loaded', 'true');
+        localStorage.setItem('webdash_last_load_time', Date.now().toString());
+        this.scene.start("GameScene");
       });
 
       this.load.start();

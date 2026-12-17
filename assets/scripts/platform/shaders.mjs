@@ -270,7 +270,13 @@ export function stepShaders(level, state, dt) {
   }
 }
 
-export function resetShaders(level, state) {
-  level._wdShaderPass?.dispose()
+export function resetShaders(level, state, keepPipeline = false) {
+  // Restarting an attempt on the same camera should reuse the compiled pass.
+  // A scene shutdown always disposes it through the listener in attach().
+  const current = level._wdShaderPass
+  if (current && keepPipeline && level._scene?.cameras.main.postPipelines?.includes(current.pass)) {
+    current.pass.active = false
+    current.pass.shadersState = empty
+  } else current?.dispose()
   if (state) delete state.shaders
 }

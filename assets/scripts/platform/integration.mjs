@@ -1,3 +1,4 @@
+import { compressedAtlas } from './compressed.mjs'
 import * as customSaves from './custom-saves.mjs'
 import * as tower from './tower.mjs?v=4'
 import { creatorDoors } from './rewards.mjs?v=2'
@@ -19,7 +20,7 @@ import * as services from './levels.mjs?v=4'
 import { createHome } from './home.mjs?v=6'
 
 window.WD = Object.freeze({
-  ...customSaves, ...tower, creatorDoors, createHome, showUnlisted, trailEnabled, rainbow,
+  compressedAtlas, ...customSaves, ...tower, creatorDoors, createHome, showUnlisted, trailEnabled, rainbow,
   description,
   ...runtime,
   music,

@@ -1,5 +1,6 @@
 const GEOMETRY_WEB_REPO = "https://github.com/Geometry-Web/geometry-web.github.io";
 const MENU_TRANSITION_DURATION = 250;
+const macroFrame = name => window.WD_MACROS ? ['wd-macros', name] : [name];
 class UIScene extends Phaser.Scene {
   constructor(config) {
     super(config);
@@ -235,7 +236,7 @@ class UIScene extends Phaser.Scene {
       if (!lvl || !lvl.id) return;
       try {
         const _savedKey = "gd_saved_online_levels";
-        let _savedLevels = JSON.parse(localStorage.getItem(_savedKey) || "[]");
+        let _savedLevels = JSON.parse(window.WDStore.getItem(_savedKey) || "[]");
         const numericId = String(lvl.id);
         const _globalMatches = window._onlineLevelId === "online_" + numericId.replace(/^online_/, "");
         const _alreadySaved = _savedLevels.some(sl => String(sl.id) === numericId);
@@ -260,7 +261,7 @@ class UIScene extends Phaser.Scene {
             savedAt: Date.now(),
             songOffset: (_globalMatches && window._onlineSongOffset) || 0
           });
-          localStorage.setItem(_savedKey, JSON.stringify(_savedLevels));
+          window.WDStore.setItem(_savedKey, JSON.stringify(_savedLevels));
           if (_globalMatches && window._onlineLevelString) {
             window.LevelDB.save(numericId, {
               levelString: window._onlineLevelString,
@@ -305,7 +306,7 @@ class UIScene extends Phaser.Scene {
 
       this._playOverlayObjects.push(overlay, blocker, backBtn, cornerBL, cornerBR);
       const lvl = window._selectedLevelData || {};
-      if (lvl.id) localStorage.setItem("viewedLevel_" + lvl.id, "1");
+      if (lvl.id) window.WDStore.setItem("viewedLevel_" + lvl.id, "1");
       this._saveOnlineLevelToSavedList(lvl);
       const centerX = sw / 2;
 
@@ -449,8 +450,8 @@ class UIScene extends Phaser.Scene {
       if (coinIcon) this._playOverlayObjects.push(coinIcon);
 
       const _progressKeyId = "online_" + (lvl.id || "0");
-      const _bestNormal = parseFloat(localStorage.getItem("bestPercent_" + _progressKeyId) || "0");
-      const _bestPractice = parseFloat(localStorage.getItem("practiceBestPercent_" + _progressKeyId) || "0");
+      const _bestNormal = parseFloat(window.WDStore.getItem("bestPercent_" + _progressKeyId) || "0");
+      const _bestPractice = parseFloat(window.WDStore.getItem("practiceBestPercent_" + _progressKeyId) || "0");
 
       const _barFrame = this.textures.getFrame("GJ_WebSheet", "GJ_progressBar_001.png");
       const _barW = _barFrame ? _barFrame.width : 680;
@@ -498,12 +499,12 @@ class UIScene extends Phaser.Scene {
         if (!confirm(`Are you sure you want to delete ${lvl.name}?`)) return;
         try {
           const savedKey = "gd_saved_online_levels";
-          const savedLevels = JSON.parse(localStorage.getItem(savedKey) || "[]");
+          const savedLevels = JSON.parse(window.WDStore.getItem(savedKey) || "[]");
           const id = String(lvl.id).replace(/^online_/, "");
           const updatedLevels = savedLevels.filter(
             sl => String(sl.id).replace(/^online_/, "") !== id
           );
-          localStorage.setItem(savedKey, JSON.stringify(updatedLevels));
+          window.WDStore.setItem(savedKey, JSON.stringify(updatedLevels));
           window.LevelDB.delete(id).catch(() => {});
         } catch (err) {
           console.warn("Failed to delete:", err);
@@ -678,7 +679,7 @@ class UIScene extends Phaser.Scene {
       let _cachedCustomSongID = lvl.customSongID || "";
       let _cachedSongOffset = lvl.songOffset || 0;
       try {
-        const _savedList = JSON.parse(localStorage.getItem("gd_saved_online_levels") || "[]");
+        const _savedList = JSON.parse(window.WDStore.getItem("gd_saved_online_levels") || "[]");
         const _numId = String(lvl.id).replace(/^online_/, "");
         const _cached = _savedList.find(sl => String(sl.id).replace(/^online_/, "") === _numId);
         if (_cached && _cached.levelString) {
@@ -936,7 +937,7 @@ class UIScene extends Phaser.Scene {
         const tableX = (sw - tableW) / 2;
         const tableY = 85;
 
-        const rawData = localStorage.getItem("created_levels");
+        const rawData = window.WDStore.getItem("created_levels");
         const createdLevels = WD.filterLevels(this, rawData ? JSON.parse(rawData) : []);
 
         createdLevels.sort((a, b) => {
@@ -1126,7 +1127,7 @@ class UIScene extends Phaser.Scene {
 
           newBtn.setName("wd-New");
           this._makeBouncyButton(newBtn, 1, () => {
-            const rawData = localStorage.getItem("created_levels");
+            const rawData = window.WDStore.getItem("created_levels");
             let createdLevels = rawData ? JSON.parse(rawData) : [];
 
             let counter = 0;
@@ -1151,7 +1152,7 @@ class UIScene extends Phaser.Scene {
             };
 
             createdLevels.push(newLevel);
-            localStorage.setItem("created_levels", JSON.stringify(createdLevels));
+            window.WDStore.setItem("created_levels", JSON.stringify(createdLevels));
 
             this._closeEditorMenu(false, () => this._openLevelView(newLevel));
 
@@ -1194,7 +1195,7 @@ class UIScene extends Phaser.Scene {
     this._importGMD = () => WD.pickLevel(this);
     this._exportGMD = level => WD.run(this, () => WD.details(this, level, true));
     this._getNextLocalId = () => {
-        const rawData = localStorage.getItem("created_levels");
+        const rawData = window.WDStore.getItem("created_levels");
         const levels = rawData ? JSON.parse(rawData) : [];
         let maxId = 0;
         levels.forEach(l => {
@@ -1212,20 +1213,20 @@ class UIScene extends Phaser.Scene {
  const sh = screenHeight;
  const centerX = sw / 2;
  const saveToLS = (key, val) => {
- const rawData = localStorage.getItem("created_levels");
+ const rawData = window.WDStore.getItem("created_levels");
  let levels = rawData ? JSON.parse(rawData) : [];
  const idx = levels.findIndex(l => l.createdId === level.createdId);
  if (idx !== -1) {
  levels[idx][key] = val;
- localStorage.setItem("created_levels", JSON.stringify(levels));
+ window.WDStore.setItem("created_levels", JSON.stringify(levels));
  }
  };
  const deleteLevel = () => {
  if (!confirm(`Are you sure you want to delete ${level.levelName}?`)) return;
- const rawData = localStorage.getItem("created_levels");
+ const rawData = window.WDStore.getItem("created_levels");
  let levels = rawData ? JSON.parse(rawData) : [];
  levels = levels.filter(l => l.createdId !== level.createdId);
- localStorage.setItem("created_levels", JSON.stringify(levels));
+ window.WDStore.setItem("created_levels", JSON.stringify(levels));
  WD.forget(level).catch(console.warn);
  cleanup();
  this._openEditorMenu();
@@ -2258,8 +2259,8 @@ class UIScene extends Phaser.Scene {
       return frames;
     };
 
-    window.currentSpider = window.currentSpider || localStorage.getItem("iconCurrentSpider") || "spider_01";
-    window.currentRobot = window.currentRobot || localStorage.getItem("iconCurrentRobot") || "robot_01";
+    window.currentSpider = window.currentSpider || window.WDStore.getItem("iconCurrentSpider") || "spider_01";
+    window.currentRobot = window.currentRobot || window.WDStore.getItem("iconCurrentRobot") || "robot_01";
     _iconFrameSets.spider = _makeSegmentedIconFrames("spider");
     _iconFrameSets.robot = _makeSegmentedIconFrames("robot");
 
@@ -2832,11 +2833,11 @@ class UIScene extends Phaser.Scene {
               if (row === 2) {
                 const key = runKeys[col];
                 window[key] = !window[key];
-                localStorage.setItem(key, String(window[key]));
+                window.WDStore.setItem(key, String(window[key]));
               } else {
                 const key = row === 0 ? "currentTrail" : "currentShipFire";
                 window[key] = id;
-                localStorage.setItem(row === 0 ? "iconCurrentTrail" : "iconCurrentShipFire", String(id));
+                window.WDStore.setItem(row === 0 ? "iconCurrentTrail" : "iconCurrentShipFire", String(id));
                 window.loadIconEffectTextures(this, row === 0 ? "trail" : "fire", id);
                 if (row === 0 && id === 2) {
                   _playRainbowPreviewParticles();
@@ -2870,7 +2871,7 @@ class UIScene extends Phaser.Scene {
           objects.push(btn);
           this._makeBouncyButton(btn, scale, () => {
             window.currentDeathEffect = id;
-            localStorage.setItem("iconCurrentDeathEffect", String(id));
+            window.WDStore.setItem("iconCurrentDeathEffect", String(id));
             refresh();
             window.loadIconDeathEffect(this, id);
           });
@@ -2884,7 +2885,7 @@ class UIScene extends Phaser.Scene {
         objects.push(toggle, label);
         this._makeBouncyButton(toggle, toggleScale, () => {
           window.iconExplode = !window.iconExplode;
-          localStorage.setItem("iconExplode", String(window.iconExplode));
+          window.WDStore.setItem("iconExplode", String(window.iconExplode));
           toggle.setTexture(atlas, toggleFrame());
         });
         refresh();
@@ -3002,7 +3003,7 @@ class UIScene extends Phaser.Scene {
               selLabel.setPosition(capturedImg.x, capturedImg.y).setScale(0.75 * gridSizeMultiplier).setVisible(true);
 
               window[prop] = capturedFrame.replace("_001.png", "");
-              localStorage.setItem("icon" + prop.charAt(0).toUpperCase() + prop.slice(1), window[prop]);
+              window.WDStore.setItem("icon" + prop.charAt(0).toUpperCase() + prop.slice(1), window[prop]);
 
               if (tab === "icon" && this._player) {
                 window.clearCustomCubeIcon();
@@ -3481,7 +3482,7 @@ class UIScene extends Phaser.Scene {
 
           this._makeCompositeBouncyButton(hit, visual, 1, () => {
             window[keys[activeTab]] = gdColors[id];
-            localStorage.setItem(storageKeys[activeTab], hexadecimalToHex(gdColors[id]));
+            window.WDStore.setItem(storageKeys[activeTab], hexadecimalToHex(gdColors[id]));
             applyColors();
           });
         };
@@ -3508,7 +3509,7 @@ class UIScene extends Phaser.Scene {
         popup.add([toggle, toggleLabel]);
         this._makeBouncyButton(toggle, 0.55, () => {
           window.iconGlowEnabled = !window.iconGlowEnabled;
-          localStorage.setItem("iconGlowEnabled", String(window.iconGlowEnabled));
+          window.WDStore.setItem("iconGlowEnabled", String(window.iconGlowEnabled));
           toggle.setTexture("GJ_GameSheet03", window.iconGlowEnabled ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
           applyColors();
         });
@@ -3967,6 +3968,7 @@ class UIScene extends Phaser.Scene {
  if (!isSpecialPage() && visibleLevels[currentPageIndex]) {
  window.currentlevel = [...visibleLevels[currentPageIndex]];
  }
+ WD.prefetchLevel(this, isTowerPage() ? 'level_5001' : isSpecialPage() ? null : window.currentlevel[2]);
  };
  applyCurrentPage();
  const dotY = sh - 25;
@@ -4275,9 +4277,9 @@ class UIScene extends Phaser.Scene {
 
  let collectedSecretCoins = [];
  try {
- const savedCoins = JSON.parse(localStorage.getItem("gd_secretCoins_" + levelId) || "[]");
+ const savedCoins = JSON.parse(window.WDStore.getItem("gd_secretCoins_" + levelId) || "[]");
  const savedSlotsKey = "gd_secretCoins_" + levelId + "_slots";
- const savedSlots = JSON.parse(localStorage.getItem(savedSlotsKey) || "null");
+ const savedSlots = JSON.parse(window.WDStore.getItem(savedSlotsKey) || "null");
  if (Array.isArray(savedSlots)) {
  collectedSecretCoins = savedSlots.filter(slot => Number.isInteger(slot) && slot >= 0 && slot < 3);
  } else if (levelId === window.currentlevel?.[2] && Array.isArray(this._level?._coinSprites)) {
@@ -4316,7 +4318,7 @@ class UIScene extends Phaser.Scene {
  for (const o of barObjs) { this.tweens.killTweensOf(o); o.destroy(); }
  barObjs.length = 0;
  if (isSpecialPage()) return;
- const bestNormal = parseFloat(localStorage.getItem("bestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
+ const bestNormal = parseFloat(window.WDStore.getItem("bestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
  const modeLabel = this.add.bitmapText(cx, barAreaY - 40, "bigFont", "Normal Mode", 32)
  .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
  barObjs.push(modeLabel);
@@ -4349,7 +4351,7 @@ class UIScene extends Phaser.Scene {
  .setScrollFactor(0).setDepth(156).setOrigin(0.5, 0.5);
  barObjs.push(pctLabel);
  cardContainer.add(pctLabel);
- const bestPractice = parseFloat(localStorage.getItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
+ const bestPractice = parseFloat(window.WDStore.getItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
  const practBarAreaY = barAreaY + barH2 + 48;
  const practModeLabel = this.add.bitmapText(cx, practBarAreaY - 40, "bigFont", "Practice Mode", 32)
  .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
@@ -4458,6 +4460,7 @@ class UIScene extends Phaser.Scene {
  }
  _closeLevelSelect(silent = false) {
  if (!this._levelSelectOverlay) return;
+ if (!silent) WD.prefetchLevel(this, null);
  const destroy = () => {
  const all = [
  ...(this._levelSelectStaticObjs || []),
@@ -4595,7 +4598,7 @@ class UIScene extends Phaser.Scene {
       this._pauseContainer.add(settingsBtn);
       this._makeBouncyButton(settingsBtn, 0.64, () => this._buildSettingsPopup());
 
-      this._macroBtn = this.add.image(textureY + _0x4eb71b / 2 - 60, 150, "macroBot").setScale(0.4).setInteractive();
+      this._macroBtn = this.add.image(textureY + _0x4eb71b / 2 - 60, 150, ...macroFrame("macroBot")).setScale(0.4).setInteractive();
       this._pauseContainer.add(this._macroBtn);
       this._makeBouncyButton(this._macroBtn, 0.4, () => this._buildMacroPopup());
 
@@ -5335,8 +5338,8 @@ class UIScene extends Phaser.Scene {
 
       const levelName = (override && override.name) || (window.currentlevel && window.currentlevel[1]) || "Unnamed";
       const levelKey = (override && override.key) || (window.currentlevel && window.currentlevel[2]) || "level_1";
-      const bestNormal = Math.floor(parseFloat(localStorage.getItem("bestPercent_" + levelKey) || "0"));
-      const bestPractice = Math.floor(parseFloat(localStorage.getItem("practiceBestPercent_" + levelKey) || "0"));
+      const bestNormal = Math.floor(parseFloat(window.WDStore.getItem("bestPercent_" + levelKey) || "0"));
+      const bestPractice = Math.floor(parseFloat(window.WDStore.getItem("practiceBestPercent_" + levelKey) || "0"));
       const attempts = this._getLevelStat("Attempts", levelKey);
       const jumps = this._getLevelStat("Jumps", levelKey);
 
@@ -5434,11 +5437,11 @@ class UIScene extends Phaser.Scene {
           this._macroPopup = null;
       });
 
-      const importBtn = this.add.image(centerX - 300, centerY + 20,"importMacro").setInteractive();
+      const importBtn = this.add.image(centerX - 300, centerY + 20, ...macroFrame("importMacro")).setInteractive();
       const exportBtn = this.add.image(centerX - 150, centerY + 20, "GJ_GameSheet03", "GJ_shareBtn_001.png").setInteractive().setScale(0.53);
       const createBtn = this.add.image(centerX, centerY + 20, "GJ_GameSheet03", "GJ_plusBtn_001.png").setInteractive().setScale(1.2);
-      const playbackBtn = this.add.image(centerX + 150, centerY + 20, this._macroBot?.playing ? "stopPlayback" : "playbackMacro").setInteractive().setScale(0.25);
-      const recordBtn = this.add.image(centerX + 300, centerY + 20, this._macroBot?.recording ? "stopRecord" : "recordMacro").setInteractive().setScale(0.25);
+      const playbackBtn = this.add.image(centerX + 150, centerY + 20, ...macroFrame(this._macroBot?.playing ? "stopPlayback" : "playbackMacro")).setInteractive().setScale(0.25);
+      const recordBtn = this.add.image(centerX + 300, centerY + 20, ...macroFrame(this._macroBot?.recording ? "stopRecord" : "recordMacro")).setInteractive().setScale(0.25);
 
       this._macroPopup.add([createBtn, importBtn, exportBtn, playbackBtn, recordBtn]);
 
@@ -5461,17 +5464,9 @@ class UIScene extends Phaser.Scene {
               optionsBtn.setAlpha(0).setActive(false);
           }
 
-          playbackBtn.setTexture(
-              playing
-                  ? "stopPlayback"
-                  : "playbackMacro"
-          );
+          playbackBtn.setTexture(...macroFrame(playing ? "stopPlayback" : "playbackMacro"));
 
-          recordBtn.setTexture(
-              recording
-                  ? "stopRecord"
-                  : "recordMacro"
-          );
+          recordBtn.setTexture(...macroFrame(recording ? "stopRecord" : "recordMacro"));
 
           createBtn.setAlpha((playing || recording || this._macroLoaded) ? 0.5 : 1);
           importBtn.setAlpha((playing || recording) ? 0.5 : 1);
@@ -7542,7 +7537,7 @@ class UIScene extends Phaser.Scene {
       : null;
     let savedSecretCoinSlots = new Set();
     try {
-      const savedSlots = JSON.parse(localStorage.getItem(`gd_secretCoins_${window.currentlevel?.[2] || "level_1"}_slots`) || "[]");
+      const savedSlots = JSON.parse(window.WDStore.getItem(`gd_secretCoins_${window.currentlevel?.[2] || "level_1"}_slots`) || "[]");
       if (Array.isArray(savedSlots)) {
         savedSecretCoinSlots = new Set(savedSlots.filter(slot => Number.isInteger(slot) && slot >= 0 && slot < 3));
       }
@@ -7578,7 +7573,7 @@ class UIScene extends Phaser.Scene {
       this._endusercoinPosition = coinOffsets.map(offset => ({ x: containerX + offset, y: 445 }));
       let savedUserCoinSlots = new Set();
       try {
-        const savedSlots = JSON.parse(localStorage.getItem(`gd_userCoins_${window.currentlevel?.[2] || "level_1"}_slots`) || "[]");
+        const savedSlots = JSON.parse(window.WDStore.getItem(`gd_userCoins_${window.currentlevel?.[2] || "level_1"}_slots`) || "[]");
         if (Array.isArray(savedSlots)) {
           savedUserCoinSlots = new Set(savedSlots.filter(slot => Number.isInteger(slot) && slot >= 0 && slot < 3));
         }
@@ -7610,7 +7605,7 @@ class UIScene extends Phaser.Scene {
     this._endStarX = containerX + _0x45540f;
     this._endStarY = _0x241209 - 77.5;
     if (window.macroBot){
-      const botMenuBtn = this.add.image(containerX - 225, 255, "macroBot").setScale(0.4).setInteractive();
+      const botMenuBtn = this.add.image(containerX - 225, 255, ...macroFrame("macroBot")).setScale(0.4).setInteractive();
       this._endLayerInternal.add(botMenuBtn);
       this._makeBouncyButton(botMenuBtn, 0.4, () => {
           this._buildMacroPopup();
@@ -8739,15 +8734,12 @@ class UIScene extends Phaser.Scene {
   _openVaultMenu() {
     if (this._vaultOverlayObjects || this._vaultTransitioning) return;
     this._vaultTransitioning = true;
+    this._vaultMusic = this._audio.roomMusic("secretLoop");
     const sw = screenWidth;
     const sh = screenHeight;
 
     const build = () => {
       this._audio.stopMusic();
-      this._vaultMusic = this.sound.add("secretLoop", {
-        loop: true,
-        volume: this._audio.getUserMusicVolume() * 0.8
-      });
       this._vaultMusic.play();
 
       const overlay = this.add.graphics().setScrollFactor(0).setDepth(300);
@@ -9021,15 +9013,12 @@ class UIScene extends Phaser.Scene {
   _openSecretVault() {
     if (this._secretVaultOverlayObjects || this._secretVaultTransitioning) return;
     this._secretVaultTransitioning = true;
+    this._secretVaultMusic = this._audio.roomMusic("secretLoop2");
     const sw = screenWidth;
     const sh = screenHeight;
 
     const build = () => {
       this._audio.stopMusic();
-      this._secretVaultMusic = this.sound.add("secretLoop2", {
-        loop: true,
-        volume: this._audio.getUserMusicVolume() * 0.8
-      });
       this._secretVaultMusic.play();
 
       const overlay = this.add.graphics().setScrollFactor(0).setDepth(300);
@@ -9093,7 +9082,7 @@ class UIScene extends Phaser.Scene {
       const barGfx = this.add.graphics().setScrollFactor(0).setDepth(303);
       barGfx.fillStyle(0x2b0034, 1);
       barGfx.fillRoundedRect(barLeft, barTop, barW, barH, 10);
-      const _vaultUser = String(localStorage.getItem("playerName") || "Player").replace(/\r|\n/g, "").slice(0, 20) || "Player";
+      const _vaultUser = String(window.WDStore.getItem("playerName") || "Player").replace(/\r|\n/g, "").slice(0, 20) || "Player";
       const vaultMessages = [
         _vaultUser + " the sneaky one...",
         "You think you can fool me",
@@ -10368,7 +10357,7 @@ class UIScene extends Phaser.Scene {
       const nameX = rx + 105;
       const btnX = rx + panelW - 88;
       const _progressKeyId = "online_" + (levelData.id || "0");
-      const _bestPercent = parseFloat(localStorage.getItem("bestPercent_" + _progressKeyId) || "0");
+      const _bestPercent = parseFloat(window.WDStore.getItem("bestPercent_" + _progressKeyId) || "0");
       const _hasBest = _bestPercent > 0;
       const _isComplete = _bestPercent >= 100;
       const _bestReserve = _isComplete ? 44 : (_hasBest ? 70 : 0);
@@ -10426,7 +10415,7 @@ class UIScene extends Phaser.Scene {
         cellObjs.push(statText);
         _statX += statIcon.displayWidth + 8 + statText.displayWidth + _statGap;
       });
-      const _hasViewedLevel = !!localStorage.getItem("viewedLevel_" + (levelData.id || "0"));
+      const _hasViewedLevel = !!window.WDStore.getItem("viewedLevel_" + (levelData.id || "0"));
       const _rowBtnFrame = _hasViewedLevel ? "GJ_button01" : "GJ_button02";
       const _rowBtnLabel = _hasViewedLevel ? "View" : "Get It";
       const _rowBtnLabelSize = _hasViewedLevel ? 40 : 30;
@@ -10893,7 +10882,7 @@ class UIScene extends Phaser.Scene {
       .setScrollFactor(0).setDepth(204).setOrigin(0.5).setInteractive();
     objects.push(refreshBtn);
     this._makeBouncyButton(refreshBtn, 1, () => {
-      try { localStorage.removeItem("gd_saved_online_levels"); } catch(_e) {}
+      try { window.WDStore.removeItem("gd_saved_online_levels"); } catch(_e) {}
       window.LevelDB.clear().catch(() => {});
       savedLevelData = [];
       currentPage = 0;
@@ -11007,7 +10996,7 @@ class UIScene extends Phaser.Scene {
       const nameX = rx + 105;
       const btnX = rx + panelW - 88;
       const _progressKeyId = "online_" + (levelData.id || "0");
-      const _bestPercent = parseFloat(localStorage.getItem("bestPercent_" + _progressKeyId) || "0");
+      const _bestPercent = parseFloat(window.WDStore.getItem("bestPercent_" + _progressKeyId) || "0");
       const _hasBest = _bestPercent > 0;
       const _isComplete = _bestPercent >= 100;
       const _bestReserve = _isComplete ? 44 : (_hasBest ? 70 : 0);
@@ -11151,7 +11140,7 @@ class UIScene extends Phaser.Scene {
       if (currentPage < totalPages - 1) _goToSavedPage(currentPage + 1);
     });
     try {
-      savedLevelData = JSON.parse(localStorage.getItem("gd_saved_online_levels") || "[]");
+      savedLevelData = JSON.parse(window.WDStore.getItem("gd_saved_online_levels") || "[]");
       let _neededNormalize = false;
       savedLevelData.forEach(ld => {
         if (typeof ld.id === "string" && ld.id.startsWith("online_")) {
@@ -11160,7 +11149,7 @@ class UIScene extends Phaser.Scene {
         }
       });
       if (_neededNormalize) {
-        try { localStorage.setItem("gd_saved_online_levels", JSON.stringify(savedLevelData)); } catch(_e) {}
+        try { window.WDStore.setItem("gd_saved_online_levels", JSON.stringify(savedLevelData)); } catch(_e) {}
       }
     } catch(_e) { savedLevelData = []; }
 
@@ -11209,7 +11198,7 @@ class UIScene extends Phaser.Scene {
         })).then(() => {
           try {
             const _savedKey = "gd_saved_online_levels";
-            const all = JSON.parse(localStorage.getItem(_savedKey) || "[]");
+            const all = JSON.parse(window.WDStore.getItem(_savedKey) || "[]");
             for (const ld of savedLevelData) {
               const idx = all.findIndex(sl => sl.id === ld.id);
               if (idx !== -1) {
@@ -11219,7 +11208,7 @@ class UIScene extends Phaser.Scene {
                 all[idx].customSongID = ld.customSongID;
               }
             }
-            localStorage.setItem(_savedKey, JSON.stringify(all));
+            window.WDStore.setItem(_savedKey, JSON.stringify(all));
           } catch(_e) {}
           _doRender();
         });
@@ -11383,7 +11372,7 @@ class UIScene extends Phaser.Scene {
     const nameX = rx + 105;
     const btnX = rx + panelW - 88;
     const _progressKeyId = "online_" + (levelData.id || "0");
-    const _bestPercent = parseFloat(localStorage.getItem("bestPercent_" + _progressKeyId) || "0");
+    const _bestPercent = parseFloat(window.WDStore.getItem("bestPercent_" + _progressKeyId) || "0");
     const _hasBest = _bestPercent > 0;
     const _isComplete = _bestPercent >= 100;
     const _bestReserve = _isComplete ? 44 : (_hasBest ? 70 : 0);
@@ -11436,7 +11425,7 @@ class UIScene extends Phaser.Scene {
       _statX += statIcon.displayWidth + 8 + statText.displayWidth + _statGap;
     });
 
-    const _hasViewedLevel = !!localStorage.getItem("viewedLevel_" + (levelData.id || "0"));
+    const _hasViewedLevel = !!window.WDStore.getItem("viewedLevel_" + (levelData.id || "0"));
     const _rowBtnFrame = _hasViewedLevel ? "GJ_button01" : "GJ_button02";
     const _rowBtnLabel = _hasViewedLevel ? "View" : "Get It";
     const _rowBtnLabelSize = _hasViewedLevel ? 40 : 30;

@@ -1,31 +1,32 @@
  // editable config stuff 
 
 if (window.mainColor == null) {
-  window.mainColor = parseInt(localStorage.getItem("iconMainColor") || "04FF00", 16);
+  window.mainColor = parseInt(window.WDStore.getItem("iconMainColor") || "04FF00", 16);
 }
 if (window.secondaryColor == null) {
-  window.secondaryColor = parseInt(localStorage.getItem("iconSecondaryColor") || "00FBFF", 16);
+  window.secondaryColor = parseInt(window.WDStore.getItem("iconSecondaryColor") || "00FBFF", 16);
 }
-window.iconGlowColor = parseInt(localStorage.getItem("iconGlowColor") || "7DFF00", 16);
-window.iconGlowEnabled = localStorage.getItem("iconGlowEnabled") === "true";
-window.currentPlayer = localStorage.getItem("iconCurrentPlayer") || "player_01";
-window.currentShip   = localStorage.getItem("iconCurrentShip")   || "ship_01";
-window.currentBall   = localStorage.getItem("iconCurrentBall")   || "player_ball_01";
-window.currentWave   = localStorage.getItem("iconCurrentWave")   || "dart_01";
-window.currentSpider = localStorage.getItem("iconCurrentSpider") || "spider_01";
-window.currentBird   = localStorage.getItem("iconCurrentBird")   || "bird_01";
-window.currentSwing = localStorage.getItem("iconCurrentSwing") || "swing_01";
+window.iconGlowColor = parseInt(window.WDStore.getItem("iconGlowColor") || "7DFF00", 16);
+window.iconGlowEnabled = window.WDStore.getItem("iconGlowEnabled") === "true";
+window.currentPlayer = window.WDStore.getItem("iconCurrentPlayer") || "player_01";
+window.currentShip   = window.WDStore.getItem("iconCurrentShip")   || "ship_01";
+window.currentBall   = window.WDStore.getItem("iconCurrentBall")   || "player_ball_01";
+window.currentWave   = window.WDStore.getItem("iconCurrentWave")   || "dart_01";
+window.currentSpider = window.WDStore.getItem("iconCurrentSpider") || "spider_01";
+window.currentRobot  = window.WDStore.getItem("iconCurrentRobot")  || "robot_01";
+window.currentBird   = window.WDStore.getItem("iconCurrentBird")   || "bird_01";
+window.currentSwing = window.WDStore.getItem("iconCurrentSwing") || "swing_01";
 const readIconEffectID = (key, max) => {
-  const value = Number(localStorage.getItem(key));
+  const value = Number(window.WDStore.getItem(key));
   return Number.isInteger(value) && value >= 1 && value <= max ? value : 1;
 };
 window.currentTrail = readIconEffectID("iconCurrentTrail", 7);
 window.currentShipFire = readIconEffectID("iconCurrentShipFire", 6);
 window.currentDeathEffect = readIconEffectID("iconCurrentDeathEffect", 20);
-window.iconExplode = localStorage.getItem("iconExplode") !== "false";
-window.iconSlowRobotRun = localStorage.getItem("iconSlowRobotRun") === "true";
-window.iconFastRobotRun = localStorage.getItem("iconFastRobotRun") === "true";
-window.iconFastSpiderRun = localStorage.getItem("iconFastSpiderRun") === "true";
+window.iconExplode = window.WDStore.getItem("iconExplode") !== "false";
+window.iconSlowRobotRun = window.WDStore.getItem("iconSlowRobotRun") === "true";
+window.iconFastRobotRun = window.WDStore.getItem("iconFastRobotRun") === "true";
+window.iconFastSpiderRun = window.WDStore.getItem("iconFastSpiderRun") === "true";
 const iconFireFrameCounts = [0, 0, 9, 10, 6, 16, 5];
 window.iconEffectTextureNames = (kind, id) => {
   const two = String(id).padStart(2, "0");
@@ -213,9 +214,8 @@ function iconAtlasPath(base) {
   return "assets/icons/" + base + "-hd";
 }
 function getEquippedIconBases() {
-  const robot = window.currentRobot || localStorage.getItem("iconCurrentRobot") || "robot_01";
   const list = [window.currentPlayer, window.currentShip, window.currentBall,
-                window.currentWave, window.currentBird, window.currentSpider, robot, window.currentSwing];
+                window.currentWave, window.currentBird, window.currentSpider, window.currentRobot, window.currentSwing];
   const out = ["player_02"];
   for (const v of list) {
     const b = iconBaseOf(String(v || "") + "_001.png");
@@ -551,7 +551,7 @@ const CUSTOM_CUBE_KEY      = "custom_cube_icon";
 const CUSTOM_CUBE_HD_KEY   = "custom_cube_icon_hd";
 const CUSTOM_CUBE_GAME_PX  = 60;
 
-window.customCubeIconSrc = localStorage.getItem("customCubeIconSrc") || null;
+window.customCubeIconSrc = window.WDStore.getItem("customCubeIconSrc") || null;
 
 function _customCubeToCanvas(img, size) {
   const w = img.naturalWidth || img.width;
@@ -598,7 +598,7 @@ window.setCustomCubeIcon = function(src) {
         return reject(err);
       }
       window.customCubeIconSrc = src;
-      try { localStorage.setItem("customCubeIconSrc", src); } catch (e) {}
+      try { window.WDStore.setItem("customCubeIconSrc", src); } catch (e) {}
       _applyCustomCubeIcon(scene);
       resolve();
     };
@@ -609,7 +609,7 @@ window.setCustomCubeIcon = function(src) {
 
 window.clearCustomCubeIcon = function() {
   window.customCubeIconSrc = null;
-  localStorage.removeItem("customCubeIconSrc");
+  window.WDStore.removeItem("customCubeIconSrc");
   const scene = window._gameScene;
   if (scene) {
     _removeCustomCubeIcon(scene);

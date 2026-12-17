@@ -220,7 +220,7 @@ export function paths(scene, advancePath) {
       info.setAttribute('aria-expanded', String(!help.hidden))
     })
     if (score < 1000 && !active) {
-      const activate = button(board, 'Activate', () => {
+      const activate = button(board, null, () => {
         advancePath()
         const balance = window.WD.totals()
         const previous = readLocal('wd.paths', record)
@@ -229,8 +229,9 @@ export function paths(scene, advancePath) {
         Object.assign(record, next)
         detail(name, i)
       }, 'path-activate')
+      lettering(scene, activate, 'Activate')
       activate.setAttribute('aria-label', 'Activate ' + name)
-    } else if (active && score < 1000) el(board, 'b', 'Active', 'path-active')
+    } else if (active && score < 1000) lettering(scene, el(board, 'b', null, 'path-active'), 'Active', 'bigFont', [160,255,54])
     previous.focus({ preventScroll: true })
     p.root.oncancel = e => {
       e.preventDefault()

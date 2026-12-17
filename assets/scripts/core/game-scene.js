@@ -699,19 +699,19 @@ class GameScene extends UIScene {
     this._level.additiveContainer.setVisible(false);
     this._level.container.setVisible(false);
     this._level.topContainer.setVisible(false);
-    this._attempts = parseInt(localStorage.getItem("gd_totalAttempts") || "1", 10);
+    this._attempts = parseInt(window.WDStore.getItem("gd_totalAttempts") || "1", 10);
     this._bestPercent = 0;
     this._lastPercent = 0;
-    this._practiceBestPercent = parseFloat(localStorage.getItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
+    this._practiceBestPercent = parseFloat(window.WDStore.getItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
     this._endPortalGameY = 240;
     this._resetGameplayState();
-    this._totalJumps = parseInt(localStorage.getItem("gd_totalJumps") || "0", 10);
-    this._totalDeaths = parseInt(localStorage.getItem("gd_totalDeaths") || "0", 10);
-    this._totalsecretcoins = parseInt(localStorage.getItem("gd_totalsecretcoins") || "0", 10);
+    this._totalJumps = parseInt(window.WDStore.getItem("gd_totalJumps") || "0", 10);
+    this._totalDeaths = parseInt(window.WDStore.getItem("gd_totalDeaths") || "0", 10);
+    this._totalsecretcoins = parseInt(window.WDStore.getItem("gd_totalsecretcoins") || "0", 10);
     window._totalsecretcoins = this._totalsecretcoins;
-    this._totalusercoins = parseInt(localStorage.getItem("gd_totalusercoins") || "0", 10);
+    this._totalusercoins = parseInt(window.WDStore.getItem("gd_totalusercoins") || "0", 10);
     window._totalusercoins = this._totalusercoins;
-    window._completedLevels = parseInt(localStorage.getItem("gd_completedLevels") || "0", 10);
+    window._completedLevels = parseInt(window.WDStore.getItem("gd_completedLevels") || "0", 10);
     this._playTime = 0;
     this._menuActive = true;
     this._slideIn = false;
@@ -898,7 +898,7 @@ class GameScene extends UIScene {
       const levelId = returnTarget?.createdId;
       let level = null;
       try {
-        const createdLevels = JSON.parse(localStorage.getItem("created_levels") || "[]");
+        const createdLevels = JSON.parse(window.WDStore.getItem("created_levels") || "[]");
         level = createdLevels.find(entry =>
           entry && levelId !== undefined && levelId !== null &&
           String(entry.createdId) === String(levelId)
@@ -919,7 +919,7 @@ class GameScene extends UIScene {
       window._editorReturnToLevelViewId = null;
       let level = null;
       try {
-        const createdLevels = JSON.parse(localStorage.getItem("created_levels") || "[]");
+        const createdLevels = JSON.parse(window.WDStore.getItem("created_levels") || "[]");
         level = createdLevels.find(entry => entry && entry.createdId === levelId) || null;
       } catch (err) {
         console.warn("Failed to restore the editor level view", err);
@@ -1079,7 +1079,7 @@ class GameScene extends UIScene {
 
     let createdLevel = null;
     try {
-      const createdLevels = JSON.parse(localStorage.getItem("created_levels") || "[]");
+      const createdLevels = JSON.parse(window.WDStore.getItem("created_levels") || "[]");
       createdLevel = createdLevels.find(level => {
         if (!level) return false;
         return candidateCreatedIds.some(id =>
@@ -1126,10 +1126,10 @@ class GameScene extends UIScene {
       return "level" + kind + "_" + (levelKeyOverride || (window.currentlevel && window.currentlevel[2]) || "level_1");
     }
     _getLevelStat(kind, levelKeyOverride) {
-      return parseInt(localStorage.getItem(this._levelStatKey(kind, levelKeyOverride)) || "0", 10) || 0;
+      return parseInt(window.WDStore.getItem(this._levelStatKey(kind, levelKeyOverride)) || "0", 10) || 0;
     }
     _bumpLevelStat(kind) {
-      localStorage.setItem(this._levelStatKey(kind), this._getLevelStat(kind) + 1);
+      window.WDStore.setItem(this._levelStatKey(kind), this._getLevelStat(kind) + 1);
     }
   _saveSettings() {
     const settings = {
@@ -1294,8 +1294,8 @@ class GameScene extends UIScene {
     }
     const _instant = !!this._instantLevelStart;
     this._instantLevelStart = false;
-    this._bestPercent = parseFloat(localStorage.getItem("bestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
-    this._practiceBestPercent = parseFloat(localStorage.getItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
+    this._bestPercent = parseFloat(window.WDStore.getItem("bestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
+    this._practiceBestPercent = parseFloat(window.WDStore.getItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
 
     this._menuActive = false;
     this._practiceBypassPending = false;
@@ -1370,7 +1370,7 @@ class GameScene extends UIScene {
     this._levelJumps = 0;
     this._level._setRodframe?.(1);
     this._attempts++;
-    localStorage.setItem("gd_totalAttempts", this._attempts);
+    window.WDStore.setItem("gd_totalAttempts", this._attempts);
     this._bumpLevelStat("Attempts");
     this._attemptsLabel.setText("Attempt " + this._levelAttempts);
     this._attemptsLabel.setVisible(true);
@@ -1506,7 +1506,7 @@ class GameScene extends UIScene {
       if (_primaryImmediateJumped) {
         this._totalJumps++;
         this._levelJumps++;
-        localStorage.setItem("gd_totalJumps", this._totalJumps);
+        window.WDStore.setItem("gd_totalJumps", this._totalJumps);
         this._bumpLevelStat("Jumps");
       }
     }
@@ -1613,7 +1613,7 @@ class GameScene extends UIScene {
   }
   _restartLevel() {
     this._attempts++;
-    localStorage.setItem("gd_totalAttempts", this._attempts);
+    window.WDStore.setItem("gd_totalAttempts", this._attempts);
     this._bumpLevelStat("Attempts");
     this._levelAttempts++;
     this._levelJumps = 0;
@@ -2560,7 +2560,7 @@ class GameScene extends UIScene {
           };
         }
         this._totalDeaths++;
-        localStorage.setItem("gd_totalDeaths", this._totalDeaths);
+        window.WDStore.setItem("gd_totalDeaths", this._totalDeaths);
       }
       if (!this._newBestShown) {
         this._newBestShown = true;
@@ -2569,15 +2569,15 @@ class GameScene extends UIScene {
         this._lastPercent = Math.min(99, Math.max(0, Math.floor(_0x169d53 / _0x435587 * 100)));
         if (!this._tower && this._lastPercent > this._bestPercent && !this._practicedMode.practiceMode) {
           this._bestPercent = this._lastPercent;
-          localStorage.setItem("bestPercent_" + (window.currentlevel[2] || "level_1"), this._bestPercent);
+          window.WDStore.setItem("bestPercent_" + (window.currentlevel[2] || "level_1"), this._bestPercent);
           this._hadNewBest = true;
           this._showNewBest();
         }
         if (this._practicedMode.practiceMode) {
           const pracKey = "practiceBestPercent_" + (window.currentlevel[2] || "level_1");
-          const prevPracticeBest = parseFloat(localStorage.getItem(pracKey) || "0");
+          const prevPracticeBest = parseFloat(window.WDStore.getItem(pracKey) || "0");
           if (this._lastPercent > prevPracticeBest) {
-            localStorage.setItem(pracKey, this._lastPercent);
+            window.WDStore.setItem(pracKey, this._lastPercent);
             this._practiceBestPercent = this._lastPercent;
             if (this._updatePracticeHUDBar) this._updatePracticeHUDBar();
           }
@@ -3215,13 +3215,15 @@ _applyMirrorEffect() {
   if (this._bg.flipX) this._bg.setFlipX(false);
 }
   _pushHitboxTrail(trail, x, y, rotation, size, isWave) {
-    const entry = trail.length >= 180 ? trail.shift() : {};
+    // Circular pool in chronological draw order, bounded even on a long run.
+    const slot = trail.length < 180 ? trail.length : (trail.head || 0);
+    const entry = trail[slot] || (trail[slot] = {});
+    if (trail.length === 180) trail.head = (slot + 1) % 180;
     entry.x = x;
     entry.y = y;
     entry.rotation = rotation;
     entry.size = size;
     entry.isWave = isWave;
-    trail.push(entry);
   }
   _getDualSharedSignature(state) {
     if (!state) return 0;
@@ -3646,22 +3648,22 @@ _applyMirrorEffect() {
         this._level.commitUserCoins?.();
       }
       this._bestPercent = 100;
-      localStorage.setItem("bestPercent_" + (window.currentlevel[2] || "level_1"), 100);
+      window.WDStore.setItem("bestPercent_" + (window.currentlevel[2] || "level_1"), 100);
       const completedKey = "gd_completedSet";
       let completedSet;
-      try { completedSet = JSON.parse(localStorage.getItem(completedKey) || "[]"); } catch(e) { completedSet = []; }
+      try { completedSet = JSON.parse(window.WDStore.getItem(completedKey) || "[]"); } catch(e) { completedSet = []; }
       const levelId = window.currentlevel[2] || "level_1";
       if (!completedSet.includes(levelId)) {
         if (String(levelId).startsWith("online_")) WD.recordOnline(levelId, window._selectedLevelData);
         completedSet.push(levelId);
-        localStorage.setItem(completedKey, JSON.stringify(completedSet));
+        window.WDStore.setItem(completedKey, JSON.stringify(completedSet));
         WD.advancePath();
         window._completedLevels = completedSet.length;
-        localStorage.setItem("gd_completedLevels", window._completedLevels);
+        window.WDStore.setItem("gd_completedLevels", window._completedLevels);
       }
     } else {
       this._practiceBestPercent = 100;
-      localStorage.setItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1"), 100);
+      window.WDStore.setItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1"), 100);
       if (this._updatePracticeHUDBar) this._updatePracticeHUDBar();
     }
 

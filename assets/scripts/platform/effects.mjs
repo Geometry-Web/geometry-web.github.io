@@ -19,7 +19,7 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, Number(v) || 0))
 
 export function resetEffects(level) {
   const state = level._wdEffects
-  resetShaders(level,state)
+  resetShaders(level, state, true)
   resetArea(level,state)
   resetMotion(level,state)
   resetAudio(level,state)
@@ -68,7 +68,7 @@ export function runEffect(level, trigger) {
     move('angle', (+raw[452] ? state.values.angle || 0 : 0) + clamp(raw[68], -3600, 3600))
   } else if (id === 2904) {
     if (+raw[192]) {
-      resetShaders(level,state)
+      resetShaders(level, state, true)
       for (const name of Object.values(filters)) {
         delete state.values[name]
         delete state.transitions[name]

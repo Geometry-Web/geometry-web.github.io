@@ -3754,7 +3754,7 @@ class LevelEditor {
 
 
   _getCurrentEditorLevelRecord() {
-    const levels = JSON.parse(localStorage.getItem("created_levels") || "[]");
+    const levels = JSON.parse(window.WDStore.getItem("created_levels") || "[]");
     const idx = levels.findIndex(l => l.createdId === window.currentlevel?.[2]);
 
     return {
