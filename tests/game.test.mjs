@@ -29,6 +29,14 @@ test('Integrated Phaser workflows', async () => {
   const snap = async (name) => {
     if (process.env.WD_PREVIEW) await p.screenshot({ path: join(tmpdir(), 'wd-' + name + '.jpg') })
   }
+  const checkNewsFonts = async (bodyFont) => {
+    const { fonts, count } = await p.evaluate(() => ({
+      count: _gameScene._newsPages[0].notes.length + 1,
+      fonts: _gameScene._newsScroll.content.list.map(label =>
+        [label.type, label.texture.key, label.width > 0 && (!label.maxWidth || label.width <= label.maxWidth)]),
+    }))
+    assert.deepEqual(fonts, ['goldFont', ...Array(count).fill(bodyFont)].map(key => ['BitmapText', key, true]))
+  }
   const tap = async (name) => {
     const pos = await p.evaluate((name) => {
       function find(list) {
@@ -66,6 +74,7 @@ test('Integrated Phaser workflows', async () => {
         notice: 'Platformer is new and in testing!',
       },
     )
+    await checkNewsFonts('bigFont')
     await snap('news')
     await p.keyboard.press('Escape')
     await p.waitForFunction(() => !_gameScene._newsPopup)
@@ -670,6 +679,11 @@ test('Integrated Phaser workflows', async () => {
         console.log(name,'loaded, moved, jumped, turned and returned')
       }
     }
+    // A descriptor without its PNG used to draw Phaser's __MISSING squares.
+    await p.route('**/assets/fonts/bigFont.png', route => route.abort('failed'))
+    await p.reload({ waitUntil: 'domcontentloaded' })
+    await p.waitForFunction(() => window._gameScene?._newsScroll?.content, null, { timeout: 45000 })
+    await checkNewsFonts('goldFont')
     assert.deepEqual(errors, [])
   } finally {
     await snap('end').catch(() => {})

@@ -127,6 +127,33 @@ test('Tower Settings stays tappable with camera scroll, zoom and a scaled mobile
       w:s.scale.gameSize.width,h:s.scale.gameSize.height,zoom:c.zoom,scroll:c.scrollY}
   })
   assert.ok(view.zoom !== 1 && Math.abs(view.scroll)>50)
+  const boxes = await page.evaluate(() => {
+    const s = _gameScene, p = s._player, g = p._hitboxGraphics
+    const sprite = p._playerLayers.find(layer => layer.sprite.visible).sprite
+    const rects = [], edges = []
+    const rect = g.strokeRect, move = g.moveTo, line = g.lineTo
+    let vertex
+    // Inspect the vertices Phaser actually receives, including the platform
+    // supporting the cube while the Tower camera is clamped to the left wall.
+    g.strokeRect = function(x,y,w,h) { rects.push([x+w/2,y+h/2,w]); return rect.apply(this,arguments) }
+    g.moveTo = function(x,y) { vertex = [x,y]; return move.apply(this,arguments) }
+    g.lineTo = function(x,y) {
+      if (vertex && Math.abs(y-vertex[1])<.01) edges.push([Math.min(x,vertex[0]),Math.max(x,vertex[0]),y])
+      vertex = [x,y]
+      return line.apply(this,arguments)
+    }
+    try { p.drawHitboxes(g,s._cameraX,s._cameraY) }
+    finally { g.strokeRect = rect; g.moveTo = move; g.lineTo = line; g.clear() }
+    const [x,y,w] = rects.find(r => r[2]===60)
+    return {
+      dx: x-sprite.x, dy: y-sprite.y, scroll:[g.scrollFactorX,g.scrollFactorY],
+      spriteScroll:[sprite.scrollFactorX,sprite.scrollFactorY],
+      support: edges.some(([a,b,h]) => a<=x && x<=b && Math.abs(h-y-w/2) < 1)
+    }
+  })
+  assert.deepEqual(boxes.scroll, boxes.spriteScroll)
+  assert.ok(Math.abs(boxes.dx)<.1 && Math.abs(boxes.dy)<.1, JSON.stringify(boxes))
+  assert.ok(boxes.support, JSON.stringify(boxes))
   const tap=async(x,y)=>page.touchscreen.tap(view.left+x*view.width/view.w,view.top+y*view.height/view.h)
   const cx=view.w/2
   await tap(view.w-30,30)
@@ -151,6 +178,59 @@ test('Tower Settings stays tappable with camera scroll, zoom and a scaled mobile
   await tap(cx-80,390)
   await page.waitForFunction(()=>!_gameScene._paused && !document.querySelector('.wd-tower-controls').hidden)
   assert.equal(await page.evaluate(()=>_gameScene.cameras.main.zoom),view.zoom)
+})
+
+test('Dash takes the first wall turn, jumps away from the spikes and exits on channel 0', async t => {
+  const {page,start}=await open(t)
+  await start()
+  await page.waitForTimeout(550)
+  await page.evaluate(async()=>{
+    const scene = _gameScene, key = 'level_22'
+    if (!scene.cache.text.exists(key)) {
+      const data = await (await fetch('assets/levels/22.txt')).text()
+      scene.cache.text.add(key, data.trim())
+    }
+    window.currentlevel = allLevels.find(row => row[2] === key)
+    scene.game.registry.set('autoStartGame',true)
+    scene.scene.restart()
+  })
+  await page.waitForFunction(()=>!_gameScene._menuActive && !_gameScene._wdBuilding &&
+    !_gameScene._slideIn && _gameScene._playerWorldX>20 && window.currentlevel[2]==='level_22')
+  const count = await page.evaluate(()=>{
+    const s = _gameScene, level = s._level
+    const dispatch = level.stepArrowChannels
+    const test = window.wallTurn = { turns: [], jumped: false }
+    window.noClip = false
+    // Start just before the wall, under the ceiling. Inject only the jump
+    // button at the same physics tick regardless of browser frame pacing.
+    s._playerWorldX = 4519
+    s._state.y = s._state.lastY = 449.9
+    s._state.yVelocity = 0
+    level.stepArrowChannels = function(x,y,...args) {
+      const before = this._wdEffects?.motion?.channel || 0
+      if (!test.jumped && before === 1 && y < 429) {
+        s._state.upKeyDown = s._state.upKeyPressed = s._state.queuedHold = true
+        test.jumped = true
+      }
+      const result = dispatch.call(this,x,y,...args)
+      const motion = this._wdEffects?.motion
+      if ((motion?.channel || 0) !== before) {
+        test.turns.push([x,y,motion.channel,!!motion.vertical,!!motion.reversed])
+      }
+      if (test.turns.length === 2 && x > 4540) {
+        test.finished = !s._state.isDead
+        this.stepArrowChannels = dispatch
+      }
+      return result
+    }
+    return level._timeWarpTriggers.filter(t=>t.effectId===2900).length
+  })
+  assert.equal(count,20)
+  await page.waitForFunction(()=>wallTurn.finished || _gameScene._state.isDead)
+  const run = await page.evaluate(()=>wallTurn)
+  assert.ok(run.finished && run.jumped, JSON.stringify(run))
+  assert.deepEqual(run.turns.map(t=>t.slice(2)),[[1,true,true],[0,false,false]])
+  assert.ok(Math.abs(run.turns[0][0]-4530)<4 && Math.abs(run.turns[1][1]-270)<4)
 })
 
 test('Missing BC3 fire sheet falls back to the original PNG', async t => {

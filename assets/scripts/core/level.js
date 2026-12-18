@@ -643,6 +643,13 @@ const cubePortal = "cube";
 const portalWaveType = "portal_wave";
 const portalUfoType = "portal_ufo";
 const allObjects = window.allobjects();
+// Older levels use separate IDs for tint channels 2 and 3. The shared
+// palette definition is sufficient, but keep the original IDs on export.
+for (const id of [717, 718]) {
+  if (!allObjects[id] && allObjects[105]) {
+    allObjects[id] = { ...allObjects[105], colorIdx: LEGACY_COLOR_TRIGGER_CHANNELS[id] };
+  }
+}
 for (const [objId, objectDef] of Object.entries(allObjects || {})) {
   if (!objectDef || typeof objectDef !== "object") continue;
   const animFrames = objectDef.animFrames;
@@ -768,6 +775,7 @@ function calculateSongOffsetForX(targetX, startSpeedKey = 0, sourceObjects = nul
     if (!obj) continue;
     const speedPixelsPerSecond = getSpeedPixelsPerSecondForPortalId(obj.id);
     const raw = obj._raw || {};
+    if (speedPixelsPerSecond !== null && Number(raw[121]) === 1) continue;
     const isTimeWarp = Number(obj.id) === 1935 && String(raw[11]) !== "1" && String(raw[62]) !== "1";
     if (speedPixelsPerSecond === null && !isTimeWarp) continue;
     const rawX = Number(raw[2] ?? raw["2"] ?? obj.x ?? 0);
@@ -979,6 +987,7 @@ window.LevelObject = class LevelObject {
     this._flatNeedsSort = false;
     this._spawnOrderCounter = 0;
     this._collisionSections = [];
+    this._wideColliders = new Set();
     this._collisionRevision = 0;
     this._nearbyBuffer = [];
     this._visMinSec = -1;
@@ -1112,6 +1121,7 @@ window.LevelObject = class LevelObject {
     if (collidersToRemove.length) this._collisionRevision = (this._collisionRevision || 0) + 1;
     for (const collider of collidersToRemove) {
       if (!collider) continue;
+      this._wideColliders?.delete(collider);
       const sectionIndex = Number.isInteger(collider._eeCollisionSectionIndex) ? collider._eeCollisionSectionIndex : null;
       if (sectionIndex !== null && Array.isArray(this._collisionSections?.[sectionIndex])) {
         const section = this._collisionSections[sectionIndex];
@@ -1323,8 +1333,11 @@ window.LevelObject = class LevelObject {
 
   _makeTriggerBase(levelObj, linkedObjectId) {
     const touchTriggered = Number(levelObj._raw?.[11]) === 1;
+    const channel = Number(levelObj._raw?.[170]) || 0;
+    if (channel || +levelObj.id === 2900) this._hasTriggerChannels = true;
     const base = {
       uid: linkedObjectId,
+      _wdChannel: channel,
       touchTriggered,
       y: levelObj.y * 2,
       controlId: Number(levelObj._raw?.[534]) || 0,
@@ -1346,6 +1359,8 @@ window.LevelObject = class LevelObject {
 
   resetTimeWarpTriggers() {
     WD.resetEffects(this);
+    // The level index survives retries. Editor playtests can change the source.
+    if (window.isEditor || !this._sourceLevelObjects) this._arrowChannels = null;
     this._timeWarp = 1;
     this._zoomStep = null;
     if(this._wdZoomed)this._scene.cameras.main.setZoom(1);
@@ -1384,7 +1399,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTimeWarpTriggers(playerX, playerY = null, secondaryY = null) {
-    while (this._timeWarpTriggerIdx < this._timeWarpTriggers.length) {
+    while (!this._hasTriggerChannels && !this._arrowChannels && this._timeWarpTriggerIdx < this._timeWarpTriggers.length) {
       const trig = this._timeWarpTriggers[this._timeWarpTriggerIdx];
       if (trig.x > playerX) break;
       this._timeWarpTriggerIdx++;
@@ -1413,6 +1428,7 @@ window.LevelObject = class LevelObject {
   }
 
   fastForwardTriggers(targetX, colorManager) {
+    if (this.stepArrowChannels(targetX, this._scene?._state?.y ?? 0, colorManager)) return;
     const triggers = this._colorTriggers.sort((a, b) => a.x - b.x);
 
     for (let trigger of triggers) {
@@ -2910,7 +2926,7 @@ window.LevelObject = class LevelObject {
       });
     }
 
-    if (objectDef.enterEffect) {
+    if (objectDef.enterEffect != null) {
       this._enterEffectTriggers.push({
         ...triggerBase,
         x: levelObj.x * 2,
@@ -3941,6 +3957,7 @@ window.LevelObject = class LevelObject {
 
   if (objectDef) {
     const registerCollider = col => {
+      col._wdChannel = Number(levelObj._raw?.[170]) || 0;
       col._wdMaterial = Number(levelObj._raw?.[446]) || 0;
       col._baseX = col.x;
       col._baseY = col.y;
@@ -4046,7 +4063,7 @@ window.LevelObject = class LevelObject {
         hasCollisionEntry = true;
         this._addCollisionToSection(collider);
       }
-    } else if (objectDef.type === portalType) {
+    } else if (!noTouch && objectDef.type === portalType) {
       const portalW = objectDef.gridW * a * hitScaleX;
       const portalH = objectDef.gridH * a * hitScaleY;
       const portalSub = objectDef.sub || {
@@ -4113,7 +4130,7 @@ window.LevelObject = class LevelObject {
         hasCollisionEntry = true;
         this._addCollisionToSection(collider);
       }
-    } else if (objectDef.type === padType) {
+    } else if (!noTouch && objectDef.type === padType) {
       const padW = objectDef.gridW * a * hitScaleX;
       const padH = objectDef.gridH * a * hitScaleY;
       const padObj = new Collider(jumpPadType, worldX, worldY, padW, padH, levelObj.rot || 0);
@@ -4200,7 +4217,7 @@ window.LevelObject = class LevelObject {
         }
         this.topContainer.add(_padEmitter);
       }
-    } else if (objectDef.type === ringType) {
+    } else if (!noTouch && objectDef.type === ringType) {
       const orbW = objectDef.gridW * a * hitScaleX;
       const orbH = objectDef.gridH * a * hitScaleY;
       const orbObj = new Collider(jumpRingType, worldX, worldY, orbW, orbH, levelObj.rot || 0);
@@ -4214,7 +4231,7 @@ window.LevelObject = class LevelObject {
       this.objects.push(orbObj);
       hasCollisionEntry = true;
       this._addCollisionToSection(orbObj);
-    } else if (objectDef.type === coinType) {
+    } else if (!noTouch && objectDef.type === coinType) {
       const coinW = (objectDef.gridW || 1) * a * hitScaleX;
       const coinH = (objectDef.gridH || 1) * a * hitScaleY;
       const coinObj = new Collider(coinType, worldX, worldY, coinW, coinH, levelObj.rot || 0);
@@ -4276,7 +4293,7 @@ window.LevelObject = class LevelObject {
         coinEmitter.start();
         coinEmitter.setVisible(true);
       }
-    } else if (objectDef.type === speedType) {
+    } else if (!noTouch && objectDef.type === speedType) {
       const speedW = (objectDef.gridW || 1) * a * hitScaleX;
       const speedH = (objectDef.gridH || 1) * a * hitScaleY;
       const speedObj = new Collider(speedType, worldX, worldY, speedW, speedH, levelObj.rot || 0);
@@ -4314,6 +4331,8 @@ window.LevelObject = class LevelObject {
 
   *_spawnLevelObjects(_0x35f1ae) {
     this._spawnGroups = null;
+    this._arrowChannels = null;
+    this._hasTriggerChannels = false;
     const unknownObjectIds = new Set();
     this._wdBeatGuides = [];
     this._wdPassive = [];
@@ -4506,6 +4525,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkColorTriggers(_0x2b00ce) {
+    if (this._hasTriggerChannels || this._arrowChannels) return EMPTY_TRIGGER_LIST;
     let _0x24b030 = null;
     while (this._colorTriggerIdx < this._colorTriggers.length) {
       let _0x39c924 = this._colorTriggers[this._colorTriggerIdx];
@@ -4540,12 +4560,17 @@ window.LevelObject = class LevelObject {
     if (!this._multiContacts?.size) return;
     for (const [id, contact] of this._multiContacts) {
       const {trig, fired} = contact;
-      if (!this._isTriggerToggledOff(trig) &&
+      if (this._matchesTouchChannel(trig) && !this._isTriggerToggledOff(trig) &&
           (this._insideTouch(trig,x,y,this._scene?._state?.isMini) ||
            this._insideTouch(trig,x,y2,this._scene?._state2?.isMini))) continue;
       fired.delete(id);
       this._multiContacts.delete(id);
     }
+  }
+
+  _matchesTouchChannel(trig) {
+    const channel = this._wdEffects?.motion?.channel;
+    return !channel || !trig._wdChannel || trig._wdChannel === channel;
   }
 
   _scanTouch(list, x, y, fired, run, manager, y2 = null) {
@@ -4554,7 +4579,7 @@ window.LevelObject = class LevelObject {
     const secondary = scene?._isDual && y === scene._state2?.y && y !== scene._state?.y;
     const mini = secondary ? scene._state2.isMini : scene?._state?.isMini;
     for (const trig of this._nearTrigs(list, x, 60)) {
-      if (!trig?.touchTriggered || trig.spawnTriggered) continue;
+      if (!trig?.touchTriggered || trig.spawnTriggered || !this._matchesTouchChannel(trig)) continue;
       const uid = trig.uid ?? trig;
       if (fired.has(uid) || this._isTriggerToggledOff(trig) || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       if (!this._insideTouch(trig, x, y, mini) && !this._insideTouch(trig, x, y2, scene?._state2?.isMini)) continue;
@@ -4838,8 +4863,23 @@ window.LevelObject = class LevelObject {
     if (layer !== 0 && sprite._eeBehindParent) targetContainer.addAt(sprite, 0);
     else targetContainer.add(sprite);
   }
+  // Sections store each center once. Include unusually large colliders that
+  // can reach a player beyond the adjacent sections, even after rotation.
+  _trackWideCollider(col) {
+    const limit = 400 - 43; // one section minus the player's half-diagonal
+    const wide = col.hitbox_radius != null
+      ? col.hitbox_radius > limit
+      : col.w * col.w + col.h * col.h > 4 * limit * limit;
+    if (wide) {
+      const list = this._wideColliders ??= new Set();
+      if (list.has(col)) return;
+      list.add(col);
+    } else if (!this._wideColliders?.delete(col)) return;
+    this._collisionRevision++;
+  }
   _addCollisionToSection(_0x3dce4b) {
     this._collisionRevision++;
+    this._trackWideCollider(_0x3dce4b);
     const _0x5cad3c = Math.max(0, Math.floor(_0x3dce4b.x / 400));
     this._collisionSections[_0x5cad3c] ||= [];
     this._collisionSections[_0x5cad3c].push(_0x3dce4b);
@@ -5152,10 +5192,10 @@ window.LevelObject = class LevelObject {
     }
     this._debugIdTextsList = [...activeTexts.values()];
   }
-  getNearbySectionObjects(_0x2e85c7) {
+  getNearbySectionObjects(_0x2e85c7, radius = 1) {
     const _0x55d1b7 = Math.max(0, Math.floor(_0x2e85c7 / 400));
-    const _0x31c345 = Math.max(0, _0x55d1b7 - 1);
-    const _0x5f1907 = Math.min(this._collisionSections.length - 1, _0x55d1b7 + 1);
+    const _0x31c345 = Math.max(0, _0x55d1b7 - radius);
+    const _0x5f1907 = Math.min(this._collisionSections.length - 1, _0x55d1b7 + radius);
     const _0x28a7c0 = this._nearbyBuffer;
     _0x28a7c0.length = 0;
     for (let _0xe2cbfa = _0x31c345; _0xe2cbfa <= _0x5f1907; _0xe2cbfa++) {
@@ -5166,6 +5206,14 @@ window.LevelObject = class LevelObject {
           if (col && !col.disabled && col.active !== false) {
             _0x28a7c0.push(col);
           }
+        }
+      }
+    }
+    if (this._wideColliders?.size) {
+      for (const col of this._wideColliders) {
+        const section = col._eeCollisionSectionIndex;
+        if ((section < _0x31c345 || section > _0x5f1907) && !col.disabled && col.active !== false) {
+          _0x28a7c0.push(col);
         }
       }
     }
@@ -5206,6 +5254,11 @@ window.LevelObject = class LevelObject {
           candidates.push(col);
         }
       }
+      if (this._wideColliders?.size) {
+        for (const col of this._wideColliders) {
+          if (Math.abs(col._eeCollisionSectionIndex - section) > 1) candidates.push(col);
+        }
+      }
     }
     const active = cache.active;
     let n = 0;
@@ -5217,6 +5270,7 @@ window.LevelObject = class LevelObject {
     return active;
   }
   checkEnterEffectTriggers(_0x5d0838) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._enterEffectTriggerIdx < this._enterEffectTriggers.length) {
       let _0x937c72 = this._enterEffectTriggers[this._enterEffectTriggerIdx];
       if (!(_0x937c72.x <= _0x5d0838)) {
@@ -5478,6 +5532,37 @@ window.LevelObject = class LevelObject {
     }
   }
 
+  _scaleCollider(col, scale) {
+    // Scale from the original dimensions on every tick, including resets.
+    const base = col._wdScaleBase ??= {
+      w: col.w, h: col.h, radius: col.hitbox_radius,
+      slope: col.type === slopeType && {
+        ax: col.hypoAx, ay: col.hypoAy, bx: col.hypoBx, by: col.hypoBy,
+        rx: col.rightAx, ry: col.rightAy, angle: col.slopeAngleDeg,
+      },
+    };
+    const sx = Math.abs(scale?.x ?? 1), sy = Math.abs(scale?.y ?? 1);
+    col.w = base.w * sx;
+    col.h = base.h * sy;
+    if (base.radius != null) {
+      // Same circular approximation as a non-uniformly sized source object.
+      col.hitbox_radius = base.radius * (sx + sy) / 2;
+    }
+    if (base.slope) {
+      const slope = base.slope;
+      col.hypoAx = slope.ax * sx;
+      col.hypoAy = slope.ay * sy;
+      col.hypoBx = slope.bx * sx;
+      col.hypoBy = slope.by * sy;
+      col.rightAx = slope.rx * sx;
+      col.rightAy = slope.ry * sy;
+      col.slopeAngleDeg = sx === sy ? slope.angle :
+        Math.atan2(Math.abs(col.hypoBy - col.hypoAy), Math.abs(col.hypoBx - col.hypoAx)) * 180 / Math.PI;
+    }
+    this._trackWideCollider(col);
+    if (!scale) delete col._wdScaleBase;
+  }
+
   _moveComboColliders(combo) {
     const list = combo.colliders;
     const steps = combo.steps;
@@ -5500,14 +5585,12 @@ window.LevelObject = class LevelObject {
       let finalY = startY - my;
       if (combo.stretch || col._wdScaleBase) {
         const scale = combo.stretch;
-        col._wdScaleBase ||= [col.w,col.h];
-        col.w = col._wdScaleBase[0] * Math.abs(scale?.x ?? 1);
-        col.h = col._wdScaleBase[1] * Math.abs(scale?.y ?? 1);
+        this._scaleCollider(col, scale);
         if (scale) {
           const cy = this._screenYToCollisionY(scale.cy);
           finalX=scale.cx+(finalX-scale.cx)*scale.x;
           finalY=cy+(finalY-cy)*scale.y;
-        } else delete col._wdScaleBase;
+        }
       }
       for (let k = 0; k < flippedEnd; k += 4) {
         const dx = finalX - flipped[k];
@@ -5765,6 +5848,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkMoveTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._moveTriggerIdx < this._moveTriggers.length) {
       const trig = this._moveTriggers[this._moveTriggerIdx];
       if (trig.x > playerX) break;
@@ -6011,6 +6095,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkSpawnTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._spawnTriggerIdx < this._spawnTriggers.length) {
       const trig = this._spawnTriggers[this._spawnTriggerIdx];
       if (trig.x > playerX) break;
@@ -6019,28 +6104,11 @@ window.LevelObject = class LevelObject {
     }
   }
 
-  _getSpawnGroup(groupId) {
-    if (this._spawnGroups) return this._spawnGroups.get(groupId);
-    // Index once in dispatch order. Toggle state and deleted editor objects
-    // are still checked when each trigger actually fires.
-    const groups = new Map();
-    const add = (list, run) => {
-      for (const trig of list || EMPTY_TRIGGER_LIST) {
-        if (!trig?.spawnTriggered) continue;
-        for (const id of trig.groups || EMPTY_TRIGGER_LIST) {
-          let group = groups.get(id);
-          if (!group) {
-            group = { left: Infinity, simultaneous: [{ offset: 0, actions: [] }] };
-            groups.set(id, group);
-          }
-          group.left = Math.min(group.left, trig.x);
-          group.simultaneous[0].actions.push({ trig, run });
-        }
-      }
-    };
+  _forEachTriggerList(add) {
     add(this._colorTriggers, (trig, colorManager) => {
       colorManager?.triggerColor?.(trig.index, trig.color, trig.duration, trig.copy, trig.opacity);
       this.setChannelBlending(trig.index, !!trig.blending);
+      if (trig.tintGround) colorManager?.triggerColor?.(1001, trig.color, trig.duration, trig.copy);
     });
     add(this._enterEffectTriggers, this._applyEnterEffect);
     add(this._moveTriggers, this._startMoveTriggerTween);
@@ -6062,6 +6130,82 @@ window.LevelObject = class LevelObject {
     add(this._countTriggers, this._armCountTrigger);
     add(this._instantCountTriggers, this._executeInstantCountTrigger);
     add(this._collisionTriggers, this._armCollisionTrigger);
+  }
+
+  _indexArrowChannels() {
+    // Ordinary levels keep their existing X-only cursors and allocate no index.
+    if (!this._hasTriggerChannels && !this._timeWarpTriggers?.some(t => t.effectId === 2900)) return false;
+    const channels = new Map();
+    let id = 0;
+    this._forEachTriggerList((list, run) => {
+      for (const trig of list || EMPTY_TRIGGER_LIST) {
+        if (!trig || trig.touchTriggered || trig.spawnTriggered) continue;
+        const channel = trig._wdChannel || 0;
+        let lane = channels.get(channel);
+        if (!lane) channels.set(channel, lane = { actions: [], orders: [] });
+        lane.actions.push({ trig, run, id: id++ });
+      }
+    });
+    return channels;
+  }
+
+  stepArrowChannels(playerX, playerY, colorManager) {
+    const channels = this._arrowChannels ??= this._indexArrowChannels();
+    if (!channels) return false;
+    // Only progress belongs to checkpoint data. Trigger references and callbacks
+    // stay on the level, with an ordering built once per direction actually used.
+    const effects = this._wdEffects ??= { values: {}, transitions: {} };
+    const timeline = effects.arrowTimeline ??= { cursors: new Map(), seen: new Set() };
+    for (;;) {
+      const motion = effects.motion;
+      const channel = motion?.channel || 0;
+      const lane = channels.get(channel);
+      if (!lane) break;
+      const vertical = !!motion?.vertical, reverse = !!motion?.reversed;
+      const axis = vertical ? 'y' : 'x';
+      const position = vertical ? playerY : playerX;
+      if (!Number.isFinite(position)) break;
+      const sign = reverse ? -1 : 1;
+      const order = (vertical ? 2 : 0) + (reverse ? 1 : 0);
+      const actions = lane.orders[order] ??= lane.actions.slice().sort((a, b) =>
+        sign * (a.trig[axis] - b.trig[axis]) || a.trig.uid - b.trig.uid);
+      const key = channel * 4 + order;
+      let i = timeline.cursors.get(key) || 0;
+      if (i >= actions.length || sign * (actions[i].trig[axis] - position) > 0) break;
+      // Dispatch the entire crossed column (or row) before changing direction.
+      // Re-entering a channel from another direction must never replay actions.
+      const coordinate = actions[i].trig[axis];
+      do {
+        const { trig, run, id } = actions[i++];
+        if (timeline.seen.has(id)) continue;
+        timeline.seen.add(id);
+        if (this._isTriggerToggledOff(trig) || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+        run.call(this, trig, colorManager);
+      } while (i < actions.length && actions[i].trig[axis] === coordinate);
+      timeline.cursors.set(key, i);
+    }
+    return true;
+  }
+
+  _getSpawnGroup(groupId) {
+    if (this._spawnGroups) return this._spawnGroups.get(groupId);
+    // Index once in dispatch order. Toggle state and deleted editor objects
+    // are still checked when each trigger actually fires.
+    const groups = new Map();
+    this._forEachTriggerList((list, run) => {
+      for (const trig of list || EMPTY_TRIGGER_LIST) {
+        if (!trig?.spawnTriggered) continue;
+        for (const id of trig.groups || EMPTY_TRIGGER_LIST) {
+          let group = groups.get(id);
+          if (!group) {
+            group = { left: Infinity, simultaneous: [{ offset: 0, actions: [] }] };
+            groups.set(id, group);
+          }
+          group.left = Math.min(group.left, trig.x);
+          group.simultaneous[0].actions.push({ trig, run });
+        }
+      }
+    });
 
     // An unsupported action can still be the start of an ordered sequence.
     // Ignoring it turns some delayed repeats into immediate self-spawns.
@@ -6151,6 +6295,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkAlphaTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._alphaTriggerIdx < this._alphaTriggers.length) {
       const trig = this._alphaTriggers[this._alphaTriggerIdx];
       if (trig.x > playerX) break;
@@ -6256,6 +6401,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkRotateTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._rotateTriggerIdx < this._rotateTriggers.length) {
       const trig = this._rotateTriggers[this._rotateTriggerIdx];
       if (trig.x > playerX) break;
@@ -6321,6 +6467,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkStopTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._stopTriggerIdx < this._stopTriggers.length) {
       const trig = this._stopTriggers[this._stopTriggerIdx];
       if (trig.x > playerX) break;
@@ -6372,6 +6519,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkFollowPlayerYTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._followPlayerYTriggerIdx < this._followPlayerYTriggers.length) {
       const trig = this._followPlayerYTriggers[this._followPlayerYTriggerIdx];
       if (trig.x > playerX) break;
@@ -6467,6 +6615,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkFollowTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._followTriggerIdx < this._followTriggers.length) {
       const trig = this._followTriggers[this._followTriggerIdx];
       if (trig.x > playerX) break;
@@ -6576,6 +6725,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkToggleTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._toggleTriggerIdx < this._toggleTriggers.length) {
       const trig = this._toggleTriggers[this._toggleTriggerIdx];
       if (trig.x > playerX) break;
@@ -6585,6 +6735,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkAnimationTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._animationTriggerIdx < this._animationTriggers.length) {
       const trig = this._animationTriggers[this._animationTriggerIdx];
       if (trig.x > playerX) break;
@@ -6691,6 +6842,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkShakeTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._shakeTriggerIdx < this._shakeTriggers.length) {
       const trig = this._shakeTriggers[this._shakeTriggerIdx];
       if (trig.x > playerX) break;
@@ -6704,6 +6856,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkPlayerVisibilityTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._playerVisTriggerIdx < this._playerVisTriggers.length) {
       const trig = this._playerVisTriggers[this._playerVisTriggerIdx];
       if (trig.x > playerX) break;
@@ -6760,6 +6913,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkOnDeathTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._onDeathTriggerIdx < this._onDeathTriggers.length) {
       const trig = this._onDeathTriggers[this._onDeathTriggerIdx];
       if (trig.x > playerX) break;
@@ -6788,6 +6942,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._touchTriggerIdx < this._touchTriggers.length) {
       const trig = this._touchTriggers[this._touchTriggerIdx];
       if (trig.x > playerX) break;
@@ -6898,6 +7053,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkPickupTriggers(playerX, colorManager) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._pickupTriggerIdx < this._pickupTriggers.length) {
       const trig = this._pickupTriggers[this._pickupTriggerIdx];
       if (trig.x > playerX) break;
@@ -6952,6 +7108,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkCountTriggers(playerX, colorManager) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._countTriggerIdx < this._countTriggers.length) {
       const trig = this._countTriggers[this._countTriggerIdx];
       if (trig.x > playerX) break;
@@ -6980,6 +7137,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkCollisionTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._collisionTriggerIdx < this._collisionTriggers.length) {
       const trig = this._collisionTriggers[this._collisionTriggerIdx];
       if (trig.x > playerX) break;
@@ -7102,6 +7260,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkInstantCountTriggers(playerX, colorManager) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     while (this._instantCountTriggerIdx < this._instantCountTriggers.length) {
       const trig = this._instantCountTriggers[this._instantCountTriggerIdx];
       if (trig.x > playerX) break;
@@ -7176,6 +7335,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkPulseTriggers(playerX) {
+    if (this._hasTriggerChannels || this._arrowChannels) return;
     if (window.enableLDM) return;
     while (this._pulseTriggerIdx < this._pulseTriggers.length) {
       const trig = this._pulseTriggers[this._pulseTriggerIdx];

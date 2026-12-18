@@ -667,7 +667,9 @@ class PlayerObject {
     this._deathAnimationPaused = false;
     this._deathEffectPlayback = null;
     this._createSprites();
-    this._hitboxGraphics = scene.add.graphics().setScrollFactor(0).setDepth(20);
+    // The level and player use Phaser's main camera, including scroll from
+    // static camera, offset and gameplay offset triggers.
+    this._hitboxGraphics = scene.add.graphics().setScrollFactor(1).setDepth(20);
     this._initParticles(scene);
     scene.events.on("shutdown", () => this._cleanupExplosion());
     this.noclipStats = {
@@ -1042,12 +1044,13 @@ class PlayerObject {
     const duration = 0.5;
     const circleDuration = 0.4;
     const teleportTint = _mixColors(0xffffff, this._primaryColor(), 0.42);
-    const worldX = Number.isFinite(Number(this._scene?._playerWorldX)) ? Number(this._scene._playerWorldX) : 0;
-    const oldWorldY = b(oldGameY);
-    const newWorldY = b(newGameY);
+    const vertical = this._arrowTravel != null;
+    const worldX = vertical ? newGameY : Number(this._scene?._playerWorldX) || 0;
+    const oldWorldY = b(this._arrowTravel ?? oldGameY);
+    const newWorldY = b(this._arrowTravel ?? newGameY);
     const midWorldY = (oldWorldY + newWorldY) * 0.5;
     const goingUpOnScreen = newWorldY < oldWorldY;
-    const oldCircle = this._scene.add.circle(worldX, oldWorldY, 30, teleportTint, 0.45);
+    const oldCircle = this._scene.add.circle(vertical ? oldGameY : worldX, oldWorldY, 30, teleportTint, 0.45);
     oldCircle.setDepth(7.5);
     oldCircle.setBlendMode(S);
     oldCircle.setScale(0.85);
@@ -1092,11 +1095,12 @@ class PlayerObject {
       this._spiderDashEffectTimer = duration;
       this._spiderDashEffectDuration = duration;
       this._spiderDashEffectSprite.setTexture("GJ_GameSheet04", "spiderDash_001.png");
-      this._spiderDashEffectSprite.x = worldX;
+      this._spiderDashEffectSprite.x = vertical ? (oldGameY + newGameY) / 2 : worldX;
       this._spiderDashEffectSprite.y = midWorldY;
-      this._spiderDashEffectSprite.rotation = Phaser.Math.DegToRad(goingUpOnScreen ? 90 : -90);
+      this._spiderDashEffectSprite.rotation = vertical ? (newGameY > oldGameY ? Math.PI : 0)
+        : Phaser.Math.DegToRad(goingUpOnScreen ? 90 : -90);
       const baseLength = 400;
-      const teleportDistance = Math.abs(newWorldY - oldWorldY);
+      const teleportDistance = Math.abs(newGameY - oldGameY);
       const dashLength = Math.max(0.12, teleportDistance / baseLength);
       this._spiderDashEffectSprite.scaleX = dashLength;
       this._spiderDashEffectSprite.scaleY = 0.8;
@@ -2342,6 +2346,20 @@ class PlayerObject {
     }
     this.setSpiderVisible(true);
   }
+  _worldRotation(angle = this._rotation) {
+    const motion = this._gameLayer._wdEffects?.motion;
+    if (!motion?.vertical) return angle;
+    return (motion.reversed ? 1 : -1) * (Math.PI / 2 + angle);
+  }
+  _orientVerticalSprite(sprite, x, y, sign) {
+    if (!sprite?.visible) return;
+    const dx = sprite.x - x;
+    sprite.x = x - (sprite.y - y) * sign;
+    const direction = this._gameLayer._wdEffects.motion.reversed ? 1 : -1;
+    sprite.y = y + dx * sign * direction;
+    sprite.rotation = direction * (sign * Math.PI / 2 + sprite.rotation);
+    sprite.scaleY *= direction;
+  }
   syncSprites(cameraX, cameraY, _0x3afedf, mirrorOffset) {
     if (this._endAnimating) {
       return;
@@ -2561,6 +2579,13 @@ if (this.p.isFlying || this.p.isUfo) {
       this._dashAnimationSprite.rotation = Math.atan2(-(this.p.dashYVelocity || 0), _dashFwd);
     }
 
+    // The solver uses travel/height coordinates. Turn the assembled icon
+    // around its center so attached layers stay on the same side of the wall.
+    if (this._gameLayer._wdEffects?.motion?.vertical) {
+      const sign = this.p.mirrored ? -1 : 1;
+      for (const layer of this._allLayers) this._orientVerticalSprite(layer?.sprite, _0x7f0705, _0x1a433c, sign);
+      this._orientVerticalSprite(this._dashAnimationSprite, _0x7f0705, _0x1a433c, sign);
+    }
     if (!this._scene._slideIn){
       if (window.showHitboxes || this.p.isDead && window.hitboxesOnDeath) {
         this.drawHitboxes(this._hitboxGraphics, cameraX, cameraY);
@@ -3056,9 +3081,9 @@ if (this.p.isFlying || this.p.isUfo) {
       if (!window.enableLDM) {
         this._landIdx = !this._landIdx;
         const _0x31584b = this._landIdx ? this._landEmitter1 : this._landEmitter2;
-        const _0x2248d5 = this._scene._playerWorldX;
-        const _0x17e0bb = this.p.gravityFlipped ? b(this.p.y) - 30 : b(this.p.y) + 30;
-        _0x31584b.explode(10, _0x2248d5, _0x17e0bb);
+        const offset = this.p.gravityFlipped ? -30 : 30;
+        if (this._arrowTravel != null) _0x31584b.explode(10, this.p.y - offset, b(this._arrowTravel));
+        else _0x31584b.explode(10, this._scene._playerWorldX, b(this.p.y) + offset);
       }
     }
   }
@@ -3270,8 +3295,9 @@ if (this.p.isFlying || this.p.isUfo) {
     }
 
     const _0x3f4b84 = this._scene;
-    const _0x3f0446 = _0x3f4b84._getMirrorXOffset(_0x3f4b84._playerWorldX - _0x3f4b84._cameraX);
-    const _0x53ac5b = b(this.p.y) + this._lastCameraY;
+    const deathX = this._arrowTravel != null ? this.p.y : _0x3f4b84._playerWorldX;
+    const _0x3f0446 = _0x3f4b84._getMirrorXOffset(deathX - _0x3f4b84._cameraX);
+    const _0x53ac5b = b(this._arrowTravel ?? this.p.y) + this._lastCameraY;
     const _0x281e43 = 0.9;
     this._deathEffectPlayback = window.playIconDeathEffect(_0x3f4b84, window.currentDeathEffect,
       _0x3f0446, _0x53ac5b, 17, this.p.isMini ? 0.6 : 1);
@@ -4336,14 +4362,14 @@ if (this.p.isFlying || this.p.isUfo) {
       }
       if (_0x372d4e) {
         const _0x4ca454 = _0x1f801b.x + this._lastXOffset;
-        const _0x48aba3 = this._scene._playerWorldX;
+        const _0x48aba3 = this._arrowTravel ?? this._scene._playerWorldX;
         let _0x5f2847;
         _0x5f2847 = Math.abs(_0x4ca454 - _0x48aba3) <= 2 ? _0x4ca454 : _0x4ca454 > _0x48aba3 ? _0x48aba3 + 2 : _0x48aba3 - 2;
-        this._scene._playerWorldX = _0x5f2847;
+        this._setTravelPosition(_0x5f2847);
       }
     }
     this._lastLandObject = _0x1f801b;
-    this._lastXOffset = this._scene._playerWorldX - _0x1f801b.x;
+    this._lastXOffset = (this._arrowTravel ?? this._scene._playerWorldX) - _0x1f801b.x;
   }
   _isFallingPastThreshold() {
     if (this.p.gravityFlipped) {
@@ -4690,12 +4716,14 @@ if (this.p.isFlying || this.p.isUfo) {
   _isTouchingAvailableOrbForInput(requireUnconsumedPress = true) {
     if (requireUnconsumedPress && this.p._orbActivationConsumedForPress) return false;
 
-    const playerWorldX = this._scene?._playerWorldX ?? centerX;
+    const playerWorldX = this._arrowTravel ?? this._scene?._playerWorldX ?? centerX;
     const playerSize = this.p.isMini ? 18 : 30;
-    const nearbyObjects = this._gameLayer?.getNearbySectionObjects?.(playerWorldX) || [];
+    const nearbyObjects = this._nearbyPhysicsObjects(playerWorldX);
+    const channel = this._gameLayer._wdEffects?.motion?.channel;
 
     for (const gameObj of nearbyObjects) {
       if (!gameObj || gameObj.type !== jumpRingType || (!gameObj.multiActivate && this._isObjectActivated(gameObj))) continue;
+      if (channel && gameObj._wdChannel && channel !== gameObj._wdChannel) continue;
 
       const hasCircleHitbox = gameObj.hitbox_radius !== undefined && gameObj.hitbox_radius !== null;
       if (hasCircleHitbox) {
@@ -4939,7 +4967,9 @@ if (this.p.isFlying || this.p.isUfo) {
         this.p.isJumping = true;
         try {
           if (!window.enableLDM) {
-            this._flyParticle2Emitter.explode(6, this._scene._playerWorldX, b(this.p.y) + (this.p.gravityFlipped ? -18 : 18));
+            const offset = this.p.gravityFlipped ? -18 : 18;
+            if (this._arrowTravel != null) this._flyParticle2Emitter.explode(6, this.p.y - offset, b(this._arrowTravel));
+            else this._flyParticle2Emitter.explode(6, this._scene._playerWorldX, b(this.p.y) + offset);
           }
         } catch(e) {}
       }
@@ -4991,7 +5021,7 @@ if (this.p.isFlying || this.p.isUfo) {
     const startY = this.p.y;
     const fromY = Math.min(startY, targetCenterY);
     const toY = Math.max(startY, targetCenterY);
-    const nearbyObjects = this._gameLayer.getNearbySectionObjects(playerWorldX);
+    const nearbyObjects = this._nearbyPhysicsObjects(playerWorldX);
     let nearestHazard = null;
     let nearestDistance = Infinity;
 
@@ -5051,18 +5081,18 @@ if (this.p.isFlying || this.p.isUfo) {
     let bestSurface = null;
 
     if (goingUp) {
-      const ceilingY = this._gameLayer.getCeilingY();
+      const ceilingY = this._arrowTravel == null ? this._gameLayer.getCeilingY() : null;
       if (ceilingY !== null && ceilingY > this.p.y) {
         bestSurface = ceilingY;
       }
     } else {
-      const floorY = this._gameLayer.getFloorY();
+      const floorY = this._arrowTravel == null ? this._gameLayer.getFloorY() : null;
       if (floorY !== null && floorY < this.p.y) {
         bestSurface = floorY;
       }
     }
 
-    const nearbyObjects = this._gameLayer.getNearbySectionObjects(playerWorldX);
+    const nearbyObjects = this._nearbyPhysicsObjects(playerWorldX);
     for (const obj of nearbyObjects) {
       if (obj.type !== solidType && obj.type !== slopeType) continue;
       const bounds = this._getSpiderSearchBounds(obj);
@@ -5098,7 +5128,8 @@ if (this.p.isFlying || this.p.isUfo) {
   }
 
   _activateSpiderTransport(gameObj, worldX) {
-      const rotation = (Number(gameObj.rotationDegrees) || 0) * Math.PI / 180;
+      const angle = Number(gameObj.rotationDegrees) || 0;
+      const rotation = (this._arrowTravel == null ? angle : 90 - angle) * Math.PI / 180;
       const goingUp = Math.cos(rotation) * (gameObj.flipY ? -1 : 1) >= 0;
       const playerSize = this.p.isWave ? (this.p.isMini ? 6 : 9) : (this.p.isMini ? 18 : 30);
       const oldY = this.p.y;
@@ -5178,7 +5209,7 @@ if (this.p.isFlying || this.p.isUfo) {
       this.p.upKeyPressed = false;
       this.p.queuedHold = false;
 
-      const playerWorldX = this._scene?._playerWorldX ?? centerX;
+      const playerWorldX = this._arrowTravel ?? this._scene?._playerWorldX ?? centerX;
       const goingUp = !this.p.gravityFlipped;
       const nearestSurfaceY = this._findSpiderTeleportSurface(goingUp, playerWorldX, playerSize);
 
@@ -5374,6 +5405,78 @@ if (this.p.isFlying || this.p.isUfo) {
     return false;
   }
 
+  // Physics expects X to be the direction of travel and Y to be the jump
+  // axis. During a vertical step only the player's solver changes axes.
+  // The scene, level index and sprites always use world coordinates.
+  stepVerticalArrow(worldX, signedTravelDelta, verticalDelta, center = centerX) {
+    const state = this.p;
+    const worldY = state.y;
+    this._arrowTravel = worldY;
+    state.y = state.lastY = worldX;
+    try {
+      this.updateJump(verticalDelta);
+      state.y += state.yVelocity * verticalDelta;
+      this._arrowTravel += signedTravelDelta;
+      this.checkCollisions(this._arrowTravel - center);
+      return state.y;
+    } finally {
+      state.lastY = worldY;
+      state.y = this._arrowTravel;
+      this._arrowTravel = null;
+    }
+  }
+
+  _setTravelPosition(value) {
+    if (this._arrowTravel != null) this._arrowTravel = value;
+    else this._scene._playerWorldX = value;
+  }
+
+  // Reuse one local view per collider. Keep its original identity for
+  // activations and side effects, and let moving supports expose live X/Y.
+  _arrowColliders(objects, output) {
+    const cache = this._arrowViews ??= new WeakMap();
+    output.length = objects.length;
+    for (let i = 0; i < objects.length; i++) {
+      const source = objects[i];
+      let view = cache.get(source);
+      if (!view) {
+        view = Object.create(source, {
+          _arrowSource: { value: source },
+          x: { get() { return this._arrowSource.y; } },
+          y: { get() { return this._arrowSource.x; } },
+        });
+        cache.set(source, view);
+      }
+      view.w = source.h;
+      view.h = source.w;
+      view.rotationDegrees = -(source.rotationDegrees || 0);
+      if (source.type === slopeType) {
+        view.hypoAx = source.hypoAy;
+        view.hypoAy = source.hypoAx;
+        view.hypoBx = source.hypoBy;
+        view.hypoBy = source.hypoBx;
+        view.rightAx = source.rightAy;
+        view.rightAy = source.rightAx;
+        const dx = view.hypoBx - view.hypoAx;
+        const dy = view.hypoBy - view.hypoAy;
+        view.slopeSolidBelow = Math.abs(dx) < 0.01
+          ? view.rightAx < view.hypoAx
+          : view.rightAy < view.hypoAy + (view.rightAx - view.hypoAx) * dy / dx;
+        view.gdSolidAbove = view.slopeFlipY = !view.slopeSolidBelow;
+        view.gdWallOnLeft = view.rightAx < 0;
+        view.slopeAngleDeg = 90 - source.slopeAngleDeg;
+        view.slopeDir = dx * dy < 0 ? -1 : 1;
+      }
+      output[i] = view;
+    }
+    return output;
+  }
+
+  _nearbyPhysicsObjects(travelX) {
+    if (this._arrowTravel == null) return this._gameLayer.getNearbySectionObjects?.(travelX) || [];
+    return this._arrowColliders(this._gameLayer.getNearbySectionObjects(this.p.y), this._arrowNearby ??= []);
+  }
+
   checkCollisions(_0x2f5078) {
     this.noclipStats.totalFrames++;
     this.p.diedThisFrame = false;
@@ -5402,7 +5505,7 @@ if (this.p.isFlying || this.p.isUfo) {
         if (Math.abs(dx) <= playerSize && Math.abs(dy) <= playerSize) {
           if (this.p === this._scene._state && dx) {
             pieceWidth += dx;
-            this._scene._playerWorldX = pieceWidth;
+            this._setTravelPosition(pieceWidth);
           }
           this.p.y += dy;
           supportDY = dy;
@@ -5442,7 +5545,11 @@ if (this.p.isFlying || this.p.isUfo) {
     let _snappedSlopeThisFrame = false;
     let _slopeTangentThisFrame = 0;
     let _slopeBlockedThisStep = false;
-    const _0x198534 = this._gameLayer.getPlayerCandidates(pieceWidth, playersY, this);
+    const vertical = this._arrowTravel != null;
+    const channel = this._gameLayer._wdEffects?.motion?.channel;
+    const _0x198534 = vertical
+      ? this._arrowColliders(this._gameLayer.getPlayerCandidates(playersY, pieceWidth, this), this._arrowCandidates ??= [])
+      : this._gameLayer.getPlayerCandidates(pieceWidth, playersY, this);
     this._waveSlideActive = false;
     if (this.p.isWave) {
       for (let dObj of _0x198534) {
@@ -5461,6 +5568,8 @@ if (this.p.isFlying || this.p.isUfo) {
     const _currentOrbTouches = this._nextOrbTouches;
     _currentOrbTouches.clear();
     for (let gameObj of _0x198534) {
+      if (channel && gameObj._wdChannel && channel !== gameObj._wdChannel &&
+          (gameObj.type === jumpRingType || gameObj.type === jumpPadType || this._isPortalCollisionType(gameObj.type))) continue;
       if (gameObj._bpRot !== gameObj.rotationDegrees || gameObj._bpW !== gameObj.w || gameObj._bpH !== gameObj.h) {
         const rad = gameObj.rotationDegrees * Math.PI / 180;
         const cos = Math.cos(rad);
@@ -5533,6 +5642,10 @@ if (this.p.isFlying || this.p.isUfo) {
             : this._isPlayerTouchingPortalHitbox(gameObj, pieceWidth, playersY, _broadSize);
           if (!_broadPhaseHit) continue;
         }
+        // Geometry tests use the projection. Activations, sounds and visual
+        // effects belong to the world object, even across axis transitions.
+        if (vertical && (_colType === jumpRingType || _colType === jumpPadType ||
+            _colType === coinType || this._isPortalCollisionType(_colType))) gameObj = gameObj._arrowSource;
         if (_colType === "portal_teleport" && this._ignoreTeleportUntilClear) {
           _touchingTeleportDuringRespawnIgnore = true;
           this._setObjectActivated(gameObj, true);
@@ -5580,6 +5693,10 @@ if (this.p.isFlying || this.p.isUfo) {
                 flipX: true,
                 portalFlipX: true
               });
+              if (vertical) {
+                this._arrowTravel = pieceWidth = targetY;
+                targetY = Number.isFinite(targetX) ? targetX : playersY;
+              }
               this.p.y = targetY;
               this.p.lastY = targetY;
               this.p.lastGroundPosY = targetY;
@@ -5859,8 +5976,9 @@ if (this.p.isFlying || this.p.isUfo) {
             if (gameObj._padParticleEmitter) {
               const origX = gameObj._padParticleEmitter.x;
               const origY = gameObj._padParticleEmitter.y;
-              const hitX = this._scene._playerWorldX;
-              const hitY = b(this.p.y) + (this.p.gravityFlipped ? -24 : 24);
+              const offset = this.p.gravityFlipped ? -24 : 24;
+              const hitX = vertical ? this.p.y - offset : this._scene._playerWorldX;
+              const hitY = vertical ? b(pieceWidth) : b(this.p.y) + offset;
               if (typeof gameObj._padParticleEmitter.emitParticleAt === "function") {
                 gameObj._padParticleEmitter.emitParticleAt(hitX, hitY, 24);
               } else {
@@ -5891,7 +6009,8 @@ if (this.p.isFlying || this.p.isUfo) {
                 this._gameLayer._wdPushEvent?.(8, this.p, gameObj._wdMaterial || 0, _orbId);
                 _orbInputConsumedThisStep = true;
                 this._consumeOrbActivationInput();
-                const _dashRad = (gameObj.orbRotation || 0) * Math.PI / 180;
+                const angle = gameObj.orbRotation || 0;
+                const _dashRad = (vertical ? -90 - angle : angle) * Math.PI / 180;
                 const _maxDashAngle = 70 * Math.PI / 180;
                 const _forwardAngle = Math.atan2(Math.sin(_dashRad), Math.abs(Math.cos(_dashRad)));
                 const _dashAngle = Math.max(-_maxDashAngle, Math.min(_maxDashAngle, _forwardAngle));
@@ -6230,7 +6349,7 @@ if (this.p.isFlying || this.p.isUfo) {
               // The next contact and the next physics step must both start at
               // the resolved wall face, even if this step crossed by >1 px.
               pieceWidth = fromLeft ? left - _solidSize : right + _solidSize;
-              this._scene._playerWorldX = pieceWidth;
+              this._setTravelPosition(pieceWidth);
               this._scene._tower.speed = 0;
               continue;
             }
@@ -6423,11 +6542,12 @@ if (this.p.isFlying || this.p.isUfo) {
         }
       }
     }
-    let _0x3020c8 = this._gameLayer.getFloorY();
+    // The global floor and ceiling span world X. They aren't vertical walls.
+    let _0x3020c8 = vertical ? -Infinity : this._gameLayer.getFloorY();
     const iscube = !this.p.isFlying && !this.p.isBall && !this.p.isWave && !this.p.isUfo && !this.p.isSpider && !this.p.isSwing;
     const _effectiveSize = this.p.isWave ? waveHitSize : playerSize;
     if (!_0x30410f && !_boostedThisStep) {
-      let gravCeilY = this._gameLayer.getCeilingY();
+      let gravCeilY = vertical ? null : this._gameLayer.getCeilingY();
 
       if (!_0x30410f && !_boostedThisStep) {
         if (this.p.y <= _0x3020c8 + _effectiveSize) {
@@ -6461,7 +6581,7 @@ if (this.p.isFlying || this.p.isUfo) {
         this.hitGround();
       }
       if (this.p.gravityFlipped) {
-        let gravCeilY = this._gameLayer.getCeilingY();
+        let gravCeilY = vertical ? null : this._gameLayer.getCeilingY();
         if (gravCeilY !== null) {
           if (this.p.y >= gravCeilY - _effectiveSize) {
             this.p.y = gravCeilY - _effectiveSize;
@@ -6477,7 +6597,7 @@ if (this.p.isFlying || this.p.isUfo) {
         }
       }
     }
-    let _0x496456 = this._gameLayer.getCeilingY();
+    let _0x496456 = vertical ? null : this._gameLayer.getCeilingY();
     if (!_teleportedThisStep && _0x496456 !== null && this.p.y >= _0x496456 - _effectiveSize) {
       if (this.p.gravityFlipped || !iscube) {
         this.p.y = _0x496456 - _effectiveSize;
@@ -6548,13 +6668,28 @@ if (this.p.isFlying || this.p.isUfo) {
     graphics.clear();
     const playerSize = this.p.isMini ? 18 : 30;
     const hitboxsize = playerSize*2;
-    const isFlipped = this.p.mirrored;
-    const camXCenter = camX + centerX;
+    const scene = this._scene;
+    const camera = scene.cameras.main;
+    const worldX = this === scene._player2 && Number.isFinite(scene._arrowDualX)
+      ? scene._arrowDualX : scene._playerWorldX;
+    // Editor playtesting scales the containers itself. Gameplay zoom and
+    // scroll are applied by Phaser after drawing and must only happen once.
+    const scale = scene._editorPlaytestActive ? scene._editorZoom || 1 : 1;
+    graphics.setScale(scale);
+    camX /= scale;
+    if (scene._editorPlaytestActive) camY = -scene._cameraY / scale;
+    const mirror = scene._mirrorProgress();
+    const isFlipped = mirror >= 0.5;
+    const width = screenWidth / scale;
+    const toScreenX = wx => (wx - camX) * (1 - 2 * mirror) + width * mirror;
     const playerY = this.p.y;
-    const nearbyObjects = this._gameLayer.getNearbySectionObjects(camXCenter);
-    for (let nearObject of nearbyObjects) {
-      let objXCenter = nearObject.x - camX;
-      let objYCenter = b(nearObject.y) + camY;
+    const shakeX = this._gameLayer.shakeOffsetX || 0;
+    const shakeY = this._gameLayer.shakeOffsetY || 0;
+    const viewX = camX + width / 2 + (isFlipped ? -1 : 1) * camera.scrollX / scale;
+    const span = (screenWidth + Math.abs(Math.sin(camera.rotation)) * screenHeight) / (2 * scale * camera.zoom);
+    const nearbyObjects = this._gameLayer.getNearbySectionObjects(viewX, Math.ceil(span / 400) + 1);
+    for (const nearObject of nearbyObjects) {
+      const objYCenter = b(nearObject.y) + camY + shakeY;
       let hitboxColor = 65280;
       if (nearObject.type === hazardType) {
         hitboxColor = 16729156;
@@ -6577,7 +6712,7 @@ if (this.p.isFlying || this.p.isUfo) {
       } else if (nearObject.type === sBlockType || nearObject.type === hBlockType) {
         hitboxColor = 0xffaa00;
       }
-      const xPos = isFlipped ? screenWidth - objXCenter : objXCenter;
+      const xPos = toScreenX(nearObject.x + shakeX);
       graphics.lineStyle(2, hitboxColor, 0.7);
       if (nearObject.hitbox_radius !== undefined && nearObject.hitbox_radius !== null) {
         graphics.strokeCircle(xPos, objYCenter, nearObject.hitbox_radius);
@@ -6595,10 +6730,9 @@ if (this.p.isFlying || this.p.isUfo) {
           const leftIsBottom = Math.abs(leftSurfY - bboxBottom) < Math.abs(rightSurfY - bboxBottom);
           const thirdWorldX = solidBelow ? (leftIsBottom ? rightWorld : leftWorld) : (leftIsBottom ? leftWorld : rightWorld);
           const thirdWorldY = solidBelow ? bboxBottom : bboxTop;
-          const toScreenX = (wx) => isFlipped ? screenWidth - (wx - camX) : wx - camX;
-          const p1x = toScreenX(leftWorld), p1y = b(leftSurfY) + camY;
-          const p2x = toScreenX(rightWorld), p2y = b(rightSurfY) + camY;
-          const p3x = toScreenX(thirdWorldX), p3y = b(thirdWorldY) + camY;
+          const p1x = toScreenX(leftWorld + shakeX), p1y = b(leftSurfY) + camY + shakeY;
+          const p2x = toScreenX(rightWorld + shakeX), p2y = b(rightSurfY) + camY + shakeY;
+          const p3x = toScreenX(thirdWorldX + shakeX), p3y = b(thirdWorldY) + camY + shakeY;
           graphics.beginPath();
           graphics.moveTo(p1x, p1y);
           graphics.lineTo(p2x, p2y);
@@ -6622,7 +6756,7 @@ if (this.p.isFlying || this.p.isUfo) {
         ];
         let rotations = points.map(p => ({
           x: xPos + (isFlipped ? -(p.x * cos - p.y * sin) : (p.x * cos - p.y * sin)),
-          y: objYCenter + (isFlipped ? -(p.x * sin + p.y * cos) : (p.x * sin + p.y * cos))
+          y: objYCenter + p.x * sin + p.y * cos
         }));
         graphics.beginPath();
         graphics.moveTo(rotations[0].x, rotations[0].y);
@@ -6639,9 +6773,8 @@ if (this.p.isFlying || this.p.isUfo) {
       this._hitboxTrail = hitboxTrail;
       for (let index = 0; index < hitboxTrail.length; index++) {
           const pos = hitboxTrail[((hitboxTrail.head || 0) + index) % hitboxTrail.length];
-          const trailXRaw = pos.x - camX;
-          const trailX = isFlipped ? screenWidth - trailXRaw : trailXRaw;
-          const trailY = b(pos.y) + camY;
+          const trailX = toScreenX(pos.x) + shakeX;
+          const trailY = b(pos.y) + camY + shakeY;
           const entrySize = pos.size ?? (this.p.isMini ? 18 : 30);
           const entryHitboxSize = entrySize * 2;
           graphics.lineStyle(1, hexToHexadecimal("ff0000"), 1);
@@ -6662,7 +6795,7 @@ if (this.p.isFlying || this.p.isUfo) {
               const cy = (trailY - entrySize) + entryHitboxSize / 2;
               const hw = entryHitboxSize / 2;
               const cos = Math.cos(pos.rotation ?? 0);
-              const sin = Math.sin(pos.rotation ?? 0);
+              const sin = Math.sin(pos.rotation ?? 0) * (isFlipped ? -1 : 1);
               const u = hw * cos, v = hw * sin;
               graphics.beginPath();
               graphics.moveTo(cx - u + v, cy - v - u);
@@ -6687,9 +6820,8 @@ if (this.p.isFlying || this.p.isUfo) {
       }
     }
 
-    // comments so its easier for other people to read ts
-    const _0x1e788a = b(playerY) + camY;
-    const _playerDrawX = isFlipped ? screenWidth - centerX : centerX;
+    const _0x1e788a = b(playerY) + camY + shakeY;
+    const _playerDrawX = toScreenX(worldX) + shakeX;
     graphics.lineStyle(1, hexToHexadecimal("ff0000"), 1);
     if (!this.p.isWave){
       // outer box (red)
@@ -6705,8 +6837,9 @@ if (this.p.isFlying || this.p.isUfo) {
         const cx = (_playerDrawX - playerSize) + hitboxsize / 2;
         const cy = (_0x1e788a - playerSize) + hitboxsize / 2;
         const hw = hitboxsize / 2;
-        const cos = Math.cos(this._rotation);
-        const sin = Math.sin(this._rotation);
+        const rotation = this._worldRotation();
+        const cos = Math.cos(rotation);
+        const sin = Math.sin(rotation) * (isFlipped ? -1 : 1);
         const corners = [
           { x: cx - hw * cos + hw * sin, y: cy - hw * sin - hw * cos },
           { x: cx + hw * cos + hw * sin, y: cy + hw * sin - hw * cos },
@@ -6881,6 +7014,8 @@ if (this.p.isFlying || this.p.isUfo) {
   }
   reset() {
     this._touchingOrbObjects.clear();
+    if (this._arrowNearby) this._arrowNearby.length = 0;
+    if (this._arrowCandidates) this._arrowCandidates.length = 0;
     this._iconEffectBoostTrail = false;
     this._shipFireSprite?.setVisible(false);
     this._cleanupExplosion();

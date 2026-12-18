@@ -5,7 +5,7 @@ import {shaderFields,runShader,stepShaders,resetShaders} from './shaders.mjs'
 import {motionFields,runMotion,stepMotion,resetMotion} from './motion.mjs'
 import {visualFields,runVisual,stepVisual,resetVisual} from './visuals.mjs'
 import {advancedFields,runAdvanced,stepAdvanced,resetAdvanced,passiveTriggers} from './advanced.mjs'
-export {motionStep} from './motion.mjs'
+export {motionStep,arrowDirections} from './motion.mjs'
 export {renderArea} from './area.mjs'
 export {audioImport} from './trigger-audio.mjs'
 export {visualImport} from './visuals.mjs'
@@ -69,6 +69,7 @@ export function runEffect(level, trigger) {
   } else if (id === 2901) {
     // Each unit leads by a tenth of a block along the current gameplay axis.
     if (+raw[101] !== 2) move('lead', clamp(raw[290], -500, 500) * 6)
+    if (+raw[101] !== 1) move('leadY', clamp(raw[291], -500, 500) * 6)
   } else if (id === 2904) {
     if (+raw[192]) {
       resetShaders(level, state, true)
@@ -159,23 +160,32 @@ export function stepEffects(level, dt, dirty = false) {
   stepAudio(level,state,dt)
   stepVisual(level,state,dt)
   if (stepAdvanced(level,state,dt)) dirty=true
-  if (values.lead != null) {
+  if (values.lead != null || values.leadY != null) {
     const sign=state.motion?.reversed ? -1 : 1
     // Keep the last facing at rest. Ease across direction changes so the
     // camera does not jump twice the offset on a single key press.
     state.leadFacing=scene._tower ? Math.sign(scene._tower.speed)*sign || state.leadFacing || sign : sign
-    state.leadDirection ??= state.leadFacing
-    if (state.leadDirection !== state.leadFacing) {
-      state.leadDirection+=(state.leadFacing-state.leadDirection)*(1-Math.exp(-12*dt))
-      if (Math.abs(state.leadFacing-state.leadDirection)<.001) state.leadDirection=state.leadFacing
+    const targetX=state.motion?.vertical ? 0 : state.leadFacing
+    const targetY=state.motion?.vertical ? -state.leadFacing : 0
+    state.leadDirection ??= targetX
+    state.leadDirectionY ??= targetY
+    if (state.leadDirection !== targetX || state.leadDirectionY !== targetY) {
+      const amount=1-Math.exp(-12*dt)
+      state.leadDirection+=(targetX-state.leadDirection)*amount
+      state.leadDirectionY+=(targetY-state.leadDirectionY)*amount
+      if (Math.abs(targetX-state.leadDirection)<.001) state.leadDirection=targetX
+      if (Math.abs(targetY-state.leadDirectionY)<.001) state.leadDirectionY=targetY
     }
-    const lead=values.lead*state.leadDirection/Math.max(.1,scene.cameras.main.zoom || 1)
+    const zoom=Math.max(.1,scene.cameras.main.zoom || 1)
+    const lead=(values.lead || 0)*state.leadDirection/zoom
+    const leadY=(values.leadY || 0)*state.leadDirectionY/zoom
     if (values.leadScroll!==lead) { values.leadScroll=lead; dirty=true }
+    if (values.leadScrollY!==leadY) { values.leadScrollY=leadY; dirty=true }
   }
   if (!dirty) return
   scene.cameras.main.setAngle(values.angle || 0).setScroll(
     (values.x || 0) + (values.staticX || 0) + (values.edgeX || 0) + (values.leadScroll || 0),
-    (values.y || 0) + (values.staticY || 0) + (values.freeY || 0) + (values.edgeY || 0))
+    (values.y || 0) + (values.staticY || 0) + (values.freeY || 0) + (values.edgeY || 0) + (values.leadScrollY || 0))
   const style = state.restrictedShader ? '' : Object.values(filters).filter((name) => values[name])
     .map((name) => name + '(' + values[name] + (name === 'hue-rotate' ? 'deg)' : ')')).join(' ')
   if (scene.game.canvas.style.filter !== style) scene.game.canvas.style.filter = style

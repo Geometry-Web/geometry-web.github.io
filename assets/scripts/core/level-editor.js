@@ -719,6 +719,7 @@ class LevelEditor {
     });
 
     this._level._collisionSections = [];
+    this._level._wideColliders?.clear();
     this._level._groupColliders = {};
 
     for (const collider of this._level.objects) {
@@ -907,7 +908,7 @@ class LevelEditor {
             this._cameraX,
             (b(this._state2.y) * (zoom - 1)) - this._cameraY,
             deltaSeconds,
-            this._getMirrorXOffset(playerScreenX)
+            this._getMirrorXOffset((this._arrowDualX ?? this._playerWorldX) * zoom - this._cameraX)
         );
     }
 
@@ -941,6 +942,14 @@ class LevelEditor {
     }
   }
 
+
+  _syncArrowDirection(obj) {
+    if (+obj.id !== 2900 || !obj._raw) return;
+    const raw = obj._raw;
+    const { gravity, travel } = WD.arrowDirections({ 4: raw[4], 5: raw[5], 6: raw[6] });
+    raw[166] = String(gravity);
+    raw[167] = String(travel);
+  }
 
   _getLatestEditorStartPosition() {
     const positions = [];
@@ -1390,9 +1399,16 @@ class LevelEditor {
             const _bothBallsBefore = this._isDual && this._state.isBall && this._state2.isBall;
             const primaryGravityBefore = !!this._state.gravityFlipped;
             const primarySharedBefore = this._getDualSharedSignature?.(this._state);
-            this._player.updateJump(verticalDelta);
-            this._state.y += this._state.yVelocity * verticalDelta;
-            this._player.checkCollisions(this._playerWorldX - centerX);
+            const verticalTravel = this._level._wdEffects?.motion?.vertical;
+            if (verticalTravel) {
+              if (this._isDual) this._arrowDualX ??= this._playerWorldX;
+              this._playerWorldX = this._player.stepVerticalArrow(this._playerWorldX, horizontalDelta, verticalDelta, centerX);
+            } else {
+              this._arrowDualX = null;
+              this._player.updateJump(verticalDelta);
+              this._state.y += this._state.yVelocity * verticalDelta;
+              this._player.checkCollisions(this._playerWorldX - centerX);
+            }
             const primaryGravityChanged = this._isDual && !!this._state.gravityFlipped !== primaryGravityBefore;
             let primaryGravitySynced = false;
             if (this._isDual && primarySharedBefore !== undefined && this._getDualSharedSignature?.(this._state) !== primarySharedBefore) {
@@ -1406,7 +1422,7 @@ class LevelEditor {
                 this._player2.killPlayer();
             }
 
-            this._playerWorldX += horizontalDelta;
+            if (!verticalTravel) this._playerWorldX += horizontalDelta;
 
             if (this._isDual && !this._state2.isDead) {
                 this._copyDualInputFlags?.(dualInputState, this._state2);
@@ -1418,12 +1434,14 @@ class LevelEditor {
                 const secondarySharedBefore = this._getDualSharedSignature?.(this._state2);
                 const secondaryBallInputGravity = this._state2.isBall && this._state2.upKeyPressed;
                 const secondarySpiderInputGravity = this._state2.isSpider && this._state2.upKeyPressed;
-                this._player2.updateJump(verticalDelta);
+                if (verticalTravel) {
+                  this._arrowDualX = this._player2.stepVerticalArrow(this._arrowDualX ?? this._playerWorldX, horizontalDelta, verticalDelta, centerX);
+                } else this._player2.updateJump(verticalDelta);
                 if (!this._state2.upKeyPressed) this._state.upKeyPressed = false;
                 if (!this._state2.queuedHold) this._state.queuedHold = false;
                 if (this._state2._orbActivationConsumedForPress) this._state._orbActivationConsumedForPress = true;
-                this._state2.y += this._state2.yVelocity * verticalDelta;
-                this._player2.checkCollisions(this._playerWorldX - centerX - horizontalDelta);
+                if (!verticalTravel) this._state2.y += this._state2.yVelocity * verticalDelta;
+                if (!verticalTravel) this._player2.checkCollisions(this._playerWorldX - centerX - horizontalDelta);
                 if (this._isDual && !this._state2.isDead && secondarySharedBefore !== undefined && this._getDualSharedSignature?.(this._state2) !== secondarySharedBefore) {
                     this._syncDualGlobalsFromSecondary?.({
                         skipBallInputGravity: secondaryBallInputGravity,
@@ -1474,13 +1492,13 @@ class LevelEditor {
             if (!this._player._hitboxTrail) this._player._hitboxTrail = [];
             if (!this._state.isDead) {
                 const trailSize = this._state.isMini ? 18 : 30;
-                this._player._hitboxTrail.push({ x: this._playerWorldX, y: this._state.y, rotation: this._player._rotation, size: trailSize, isWave: this._state.isWave });
+                this._player._hitboxTrail.push({ x: this._playerWorldX, y: this._state.y, rotation: this._player._worldRotation(), size: trailSize, isWave: this._state.isWave });
                 if (this._player._hitboxTrail.length > 180) this._player._hitboxTrail.shift();
             }
             if (this._isDual && !this._state2.isDead) {
                 if (!this._player2._hitboxTrail) this._player2._hitboxTrail = [];
                 const trailSize2 = this._state2.isMini ? 18 : 30;
-                this._player2._hitboxTrail.push({ x: this._playerWorldX, y: this._state2.y, rotation: this._player2._rotation, size: trailSize2, isWave: this._state2.isWave });
+                this._player2._hitboxTrail.push({ x: this._arrowDualX ?? this._playerWorldX, y: this._state2.y, rotation: this._player2._worldRotation(), size: trailSize2, isWave: this._state2.isWave });
                 if (this._player2._hitboxTrail.length > 180) this._player2._hitboxTrail.shift();
             }
             const playerX = this._playerWorldX;
@@ -1491,6 +1509,7 @@ class LevelEditor {
                     this._colorManager.triggerColor(gs, colorTrigger.color, colorTrigger.duration, colorTrigger.copy);
                 }
             };
+            this._level.stepArrowChannels(playerX, this._state.y, this._colorManager);
             this._level.updateTouchContacts(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
             for (let colorTrigger of this._level.checkColorTriggers(playerX)) {
                 applyColorTrigger(colorTrigger);
@@ -2425,6 +2444,7 @@ class LevelEditor {
             saveObj._raw["2"] = String(saveObj.x);
             saveObj._raw["3"] = String(saveObj.y);
             saveObj._raw["6"] = String(saveObj.rot);
+            this._syncArrowDirection(saveObj);
         }
 
         for (const collider of colliders) {
@@ -2498,8 +2518,9 @@ class LevelEditor {
             if (sprites) {
                 for (const s of sprites) {
                     if (!s) continue;
-                    s.setFlipX(!s.flipX);
-                    s.angle = -s.angle;
+                    const target = s._eeTriggerSprite || s;
+                    target.setFlipX?.(!target.flipX);
+                    target.angle = -target.angle;
                 }
             }
         } else {
@@ -2509,14 +2530,16 @@ class LevelEditor {
             if (sprites) {
                 for (const s of sprites) {
                     if (!s) continue;
-                    s.setFlipY(!s.flipY);
-                    s.angle = -s.angle;
+                    const target = s._eeTriggerSprite || s;
+                    target.setFlipY?.(!target.flipY);
+                    target.angle = -target.angle;
                 }
             }
         }
 
         saveObj.rot = -(saveObj.rot || 0);
         if (saveObj._raw) saveObj._raw["6"] = String(saveObj.rot || 0);
+        this._syncArrowDirection(saveObj);
 
         for (const collider of colliders) {
             collider.rotation = saveObj.rot;
@@ -9369,6 +9392,7 @@ LevelEditor.methodNames = [
   "_hideEditorPlaytestGlowLayers",
   "_hideEditorPlaytestPlayer",
   "_syncEditorPlaytestPlayerVisual",
+  "_syncArrowDirection",
   "_getLatestEditorStartPosition",
   "_applyEditorPlaytestStartPosition",
   "_applyEditorPlaytestStartMode",

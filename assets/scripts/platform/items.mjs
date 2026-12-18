@@ -1,4 +1,5 @@
 import { item, plugin } from './extensions.mjs?v=5'
+import { arrowDirections } from './motion.mjs'
 import { sheet, row, el, input, button, choose, download, readLocal, storeLocal } from './controls.mjs?v=3'
 export const plugins = () => readLocal('wd.plugins')
 export const enabled = () => plugins().filter((p) => p.enabled)
@@ -274,7 +275,7 @@ const names = {
   55:'Fade',56:'From left',57:'From right',58:'Rotate',59:'Rotate back',914:'Text',1612:'Hide player',
   1613:'Show player',1616:'Stop',1818:'Background effect on',1819:'Background effect off',1915:'Reset entry',
   1916:'Camera offset',2015:'Camera rotation',2016:'Camera guide',2062:'Camera edge',2065:'Custom particle',
-  2069:'Force block',2900:'Rotate gameplay',2901:'Gameplay offset',2925:'Camera mode',2999:'Set up middleground',
+  2069:'Force block',2900:'Gameplay arrow',2901:'Gameplay offset',2925:'Camera mode',2999:'Set up middleground',
   3016:'Advanced follow',3029:'Change background',3030:'Change ground',3031:'Change middleground',3032:'Keyframe',
   3033:'Keyframe animation',3604:'Event',3606:'Background speed',3612:'Middleground speed',3613:'UI settings',
   3620:'Item compare',3640:'State block',3641:'Item persist',3642:'BPM guide',3645:'Circular force',
@@ -293,8 +294,8 @@ const help = {
   2062:'Use a guide group to bound one side of the camera. Set the group to zero to release it.',
   2065:'Enter particle values separated by the letter a. Assign a group for Spawn Particle.',
   2899:'Use 1 to enable an option and -1 to turn it off. Leave unchanged options blank.',
-  2900:'Saved for export. Rotating the gameplay axes is unavailable in this player.',
-  2901:'X shifts the camera ahead or behind by tenths of a block. Y is preserved for vertical gameplay on export.',
+  2900:'Rotate or flip the arrow in Edit mode. The tip sets travel and the base sets gravity. Use 1 for up, 2 for down, 3 for left or 4 for right. Enable Change channel to switch to the target channel.',
+  2901:'Set the camera lead in tenths of a block. X applies during horizontal travel and Y during vertical travel.',
   2904:'Layer-restricted shaders are skipped. Whole-screen shader effects need WebGL.',
   3032:'Use the same animation ID on each frame and increase the frame index along the path.',
   3604:'Spawn a group on an event. For example, 69.70 listens for jump press and release.',
@@ -302,6 +303,29 @@ const help = {
   3618:'Rearm activated group members. Existing transformations stay in place.',
   3641:'Keep the item or timer across attempts on this level. Reset sets the value to zero.',
   3642:'Shows beat markers on the editor grid with Guides enabled.',
+}
+// Trigger direction and velocity share the raw object, but activation fields
+// are copied at load time. Refresh those copies before the next playtest.
+function refreshTriggers(level, ids, type, values) {
+  if (+type !== 2900 && !(170 in values)) return
+  const selected = new Set(ids)
+  function update(list) {
+    for (const t of list || []) {
+      if (!selected.has(t.uid)) continue
+      if (t.effectId === 2900) {
+        const obj = level._scene._getEditorSaveObjectForObjectId(t.uid)
+        if (!obj) continue
+        Object.assign(t, level._makeTriggerBase(obj, t.uid), { x: obj.x * 2, raw: obj._raw })
+        for (const sprite of level.objectSprites[t.uid] || []) {
+          sprite?._eeTriggerLine?.setVisible(!t.touchTriggered && !t.spawnTriggered)
+          sprite?._eeTriggerHitbox?.setVisible(t.touchTriggered && !t.spawnTriggered)
+        }
+      } else t._wdChannel = +values[170] || 0
+      if (t._wdChannel) level._hasTriggerChannels = true
+    }
+  }
+  if (+type === 2900) update(level._timeWarpTriggers)
+  else level._forEachTriggerList(update)
 }
 export function properties(scene) {
   const ids = scene._getCurrentSelectedEditorObjectIds()
@@ -330,14 +354,19 @@ export function properties(scene) {
   if (selection.every((x) => x.id === first.id)) {
     const keys = { 135: "Hide in play", ...triggerFields[type] }
     if (getObjectFromId(first.id)?.type === 'trigger')
-      Object.assign(keys, { 10: 'Duration', 11: 'Touch triggered', 51: 'Target group', 62: 'Spawn triggered', 87: 'Multi trigger', 30: "Easing", 85: "Easing rate", ...window.WD.effectFields?.[type], ...triggerFields[type] })
+      Object.assign(keys, { 10: 'Duration', 11: 'Touch triggered', 51: 'Target group', 62: 'Spawn triggered', 87: 'Multi trigger', 30: "Easing", 85: "Easing rate", 170: 'Trigger channel', ...window.WD.effectFields?.[type], ...triggerFields[type] })
     if ([901,1007,1346,1347,1814,1815,3614,3604].includes(+type)) keys[534] = 'Control ID'
     if (getObjectFromId(first.id)?.type !== 'trigger') keys[446] = 'Material ID'
     const fields = row(p.inner)
+    const defaults = {}
+    if (+type === 2900) {
+      const { gravity, travel } = arrowDirections(raw)
+      Object.assign(defaults, { 166: gravity, 167: travel, 582: 1, 583: 1 })
+    }
     for (const [k, label] of Object.entries(keys)) {
-      const node = input(fields, label, raw[k], ['145','152','430','435','442'].includes(k)?'text':'number')
+      const node = input(fields, label, raw[k] ?? defaults[k], ['145','152','430','435','442'].includes(k)?'text':'number')
       if (node.type === "number") node.step = "any"
-      edits.push([k, node])
+      edits.push([k, node, node.value])
     }
     const field = key => edits.find(([k])=>k===key)?.[1].value || raw[key]
     if (+type===1934||+type===3602) window.WD.audioImport(scene,p.inner,+type,()=>field("392"))
@@ -374,8 +403,8 @@ export function properties(scene) {
         throw Error('Choose a raw numeric field with a single value.')
       values[key.value] = value.value
     }
-    for (const [k, node] of edits) {
-      if (node.value === '' || node.value === String(raw[k])) continue
+    for (const [k, node, initial] of edits) {
+      if (node.value === '' || node.value === initial) continue
       if (k==='430'||k==='145') {
         const ok=k==='430'?/^\d+(?:\.\d+)*$/.test(node.value):
           node.value.length<=8192&&node.value.split('a').every(n=>n!==''&&Number.isFinite(+n))
@@ -393,6 +422,9 @@ export function properties(scene) {
       }
       if (
         !Number.isFinite(+node.value) ||
+        ((k==='170'||k==='173') && (!Number.isInteger(+node.value)||+node.value<0||+node.value>65535)) ||
+        (+type===2900 && ['166','167'].includes(k) && !['1','2','3','4'].includes(node.value)) ||
+        (+type===2900 && ['169','171','172','368','584','585'].includes(k) && !['0','1'].includes(node.value)) ||
         (+node.value < 0 && ['10','51','71','80','95','392'].includes(k)) ||
         (['11','62','87','135','110','441','535'].includes(k) && +type!==3031 && !['0', '1'].includes(node.value)) ||
         (k==='580' && !['0','1','2'].includes(node.value))
@@ -405,11 +437,33 @@ export function properties(scene) {
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('Expected a JSON object.')
       values.kWD = encodeURIComponent(JSON.stringify(data))
     }
-    for (const o of selection) {
+    const setArrow = +type === 2900 && (166 in values || 167 in values)
+    if (setArrow && 166 in values && 167 in values && (+values[166] <= 2) === (+values[167] <= 2))
+      throw Error('Gravity and travel must be on different axes.')
+    for (const id of ids) {
+      const o = scene._getEditorSaveObjectForObjectId(id)
+      if (!o) continue
       Object.assign(o._raw??={}, values)
+      if (setArrow && +o.id === 2900) {
+        // Keep the displayed arrow and serialized direction pair in sync.
+        const direction = {...o._raw}
+        if (166 in values && !(167 in values)) delete direction[167]
+        const {gravity, travel} = arrowDirections(direction)
+        o.rot = [0, -90, 90, 180, 0][travel]
+        o.flipX = false
+        o.flipY = gravity !== arrowDirections({6:o.rot}).gravity
+        Object.assign(o._raw, {4:'0', 5:String(+o.flipY), 6:String(o.rot), 166:String(gravity), 167:String(travel)})
+        for (const sprite of scene._level.objectSprites[id] || []) {
+          if (!sprite) continue
+          sprite.setFlipX(false).setFlipY(o.flipY)
+          const target = sprite._eeEditorTrigger ? sprite._eeTriggerSprite : sprite
+          if (target) target.angle = o.rot
+        }
+      }
       for(const [k,prop] of Object.entries({6:'rot',21:'color1',22:'color2',128:'scaleX',129:'scaleY'}))
         if(k in values)o[prop]=+values[k]
     }
+    refreshTriggers(scene._level, ids, type, values)
     scene._editorGridRenderState=null
     p.close()
   })
@@ -424,8 +478,8 @@ const triggerFields = {
   1812:{56:'Activate'},1814:{90:'Speed',91:'Delay',92:'Offset',105:'Maximum speed'},
   1616:{535:'Use control ID',580:'Action (0 stop, 1 pause, 2 resume)'},
   1815:{80:'Block A',95:'Block B',138:'Player 1',200:'Player 2',93:'On exit',56:'Activate group'},1816:{80:'Block ID',94:'Dynamic'},
-  1817:{80:'Item ID',77:'Amount'},2900:{166:'Direction',167:'Mode',169:'Keep velocity',171:'New channel'},
-  2901:{290:'X offset',291:'Y offset'},3022:{51:'Destination group'},
+  1817:{80:'Item ID',77:'Amount'},
+  2901:{101:'Axis (0 both, 1 X, 2 Y)',290:'X offset',291:'Y offset'},3022:{51:'Destination group'},
   901: {28:'Move X',29:'Move Y',30:'Easing'}, 1007:{35:'Opacity'},1049:{56:'Activate group'},
   1268:{63:'Delay',441:'Spawn ordered',442:'Remap ID pairs',556:'Delay variation'}, 1346:{68:'Degrees',69:'Full turns',70:'Lock rotation',71:'Center group'}, 1347:{71:'Follow group',72:'X modifier',73:'Y modifier'},
   1913:{371:'Zoom'},1914:{110:'Exit static',71:'Camera group',101:'Axis'},1916:{28:'Offset X',29:'Offset Y',101:'Axis'},

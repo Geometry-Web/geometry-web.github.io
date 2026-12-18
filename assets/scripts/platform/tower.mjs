@@ -362,7 +362,8 @@ export function towerMove(scene,forward,dt) {
   }
   const direction=Number(t.right || window.kbDirectionDown('right'))-
     Number(t.left || window.kbDirectionDown('left'))
-  const limit=dt*(direction?8:13)
+  const motion = scene._level?._wdEffects?.motion
+  const limit=dt*(direction ? 8 : motion?.slide ? 4 : 13)
   t.speed+=Math.max(-limit,Math.min(limit,direction-t.speed))
   const x=scene._playerWorldX
   const y=scene._state.y
@@ -373,5 +374,7 @@ export function towerMove(scene,forward,dt) {
     scene._level?._wdPushEvent?.(60,scene._state)
     scene._audio.playEffect('gold02',{volume:.6})
   }
+  // Rotated and reversed travel is bounded on the active axis in motionStep.
+  if (motion?.vertical || motion?.reversed) return t.speed * forward
   return Math.max(30-x,t.speed*forward)
 }

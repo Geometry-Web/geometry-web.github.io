@@ -5,6 +5,12 @@ export const motionFields = {
   1932: { ...players, 540: 'Stop jump', 541: 'Stop move', 542: 'Stop rotation', 543: 'Stop slide' },
   2066: { ...players, 148: 'Gravity multiplier' },
   2069: forceFields,
+  2900: {
+    166: 'Gravity direction', 167: 'Travel direction', 169: 'Edit velocity',
+    171: 'Change channel', 172: 'Channel only', 173: 'Target channel',
+    368: 'Instant offset', 582: 'VelMod X', 583: 'VelMod Y',
+    584: 'Override velocity', 585: "Don't slide",
+  },
   3645: forceFields,
   3643: { 51: 'Target group', 56: 'Activate group', 444: 'Claim touch', 445: 'Spawn group' },
 }
@@ -21,6 +27,82 @@ function stopJump(player, motion, key) {
   player.upKeyDown = player.upKeyPressed = player.queuedHold = false
 }
 
+// GD stores the base (gravity) and tip (travel) as cardinal directions.
+// Editor placements may have only a transform. Apply flips before rotation.
+const clockwise = [1, 4, 2, 3] // up, right, down, left
+export function arrowDirections(raw) {
+  const turns = (+raw[6] || 0) / 90
+  const quarter = (turns % 4 + 4) % 4
+  const tip = clockwise[(quarter + (+raw[4] ? 3 : 1)) % 4] ?? 4
+  const base = clockwise[(quarter + (+raw[5] ? 0 : 2)) % 4] ?? 2
+  const hasTravel = clockwise.includes(+raw[167])
+  let travel = hasTravel ? +raw[167] : tip
+  let gravity = clockwise.includes(+raw[166]) ? +raw[166] : base
+  // Incomplete or invalid pairs must still have perpendicular axes.
+  if ((gravity <= 2) === (travel <= 2)) {
+    if (hasTravel) gravity = clockwise[(clockwise.indexOf(travel) + 1) % 4]
+    else travel = clockwise[(clockwise.indexOf(gravity) + 3) % 4]
+  }
+  return { gravity, travel }
+}
+
+function clearContacts(player, state, gravityPosition) {
+  state.lastY = state.y
+  state.lastGroundPosY = gravityPosition
+  state.onGround = state.onCeiling = state.canJump = state._slopeBounceActive = false
+  state.collideTop = state.collideBottom = state._wdMaterial = 0
+  state.pendingVelocity = null
+  if (!player) return
+  player._lastCollisionWorldX = player._lastCollisionWorldY = null
+  player._towerSupport = player._lastLandObject = null
+  player._activeSlopeObj = player._prevSlopeObj = player._slopeEntryX = null
+  player._onSlopeAngle = player._activeSlopeAngle = player._prevSlopeAngle = null
+  player._shipHeadSlopeContact = player._prevShipHeadSlopeContact = null
+  player._slopeRiding = player._slopeRidePush = player._skipSlopeExit = player._slopeLaunchSpin = false
+  player._slopeExitVel = null
+  player._slopeContactFrames = player._slopeExitGrace = 0
+}
+
+function runArrow(level, raw, state) {
+  const scene = level._scene, motion = state.motion
+  if (+raw[171]) motion.channel = Math.max(0, Math.trunc(bounded(raw[173], 65535)))
+  else motion.channel ??= 0
+  if (+raw[172]) return
+
+  const { gravity, travel } = arrowDirections(raw)
+  const vertical = travel <= 2, reversed = travel === 2 || travel === 3
+  const swap = vertical !== !!motion.vertical
+  const reverse = reversed !== !!motion.reversed
+  const flipped = gravity === 1 || gravity === 4
+  // Travel speed and yVelocity use the same per-physics-step units.
+  // On a quarter turn the old travel axis becomes the new gravity axis.
+  const tower = scene._tower
+  const speed = typeof playerSpeed === 'number' ? playerSpeed : 0
+  const along = (tower ? tower.speed : 1) * speed * (motion.reversed ? -1 : 1)
+  const edit = !!+raw[169], override = !!+raw[584]
+  const velocity = (old, key) => bounded(bounded(raw[key], 60, 1) * (override ? 1 : old), 60)
+  if (swap && tower) {
+    const next = edit ? velocity(scene._state.yVelocity, 582) : 0
+    tower.speed = speed ? next * (reversed ? -1 : 1) / speed : 0
+    motion.slide = !!tower.speed && !+raw[585]
+  }
+  for (let i = 0; i < (scene._isDual ? 2 : 1); i++) {
+    const player = i ? scene._player2 : scene._player
+    const p = i ? scene._state2 : scene._state
+    if (!p) continue
+    if (swap || reverse || !!p.gravityFlipped !== flipped)
+      clearContacts(player, p, vertical ? scene._playerWorldX : p.y)
+    if (player?.flipGravity) player.flipGravity(flipped, 1)
+    else p.gravityFlipped = flipped
+    if (swap) p.yVelocity = edit ? velocity(along, 583) : 0
+  }
+  motion.vertical = vertical
+  motion.travel = travel
+  motion.reversed = reversed
+  if (+raw[368]) state.leadDirection = state.leadDirectionY = state.leadFacing = undefined
+  if (reverse) level._wdPushEvent?.(75, scene._state)
+}
+
 export function runMotion(level, trigger, state) {
   const { effectId: id, raw } = trigger
   if (contacts.has(id)) {
@@ -34,8 +116,10 @@ export function runMotion(level, trigger, state) {
   }
   const scene = level._scene
   const motion = state.motion ??= {}
+  if (id === 2900) return runArrow(level, raw, state)
   if (id === 1917) {
     motion.reversed = !motion.reversed
+    motion.travel = motion.vertical ? (motion.reversed ? 2 : 1) : (motion.reversed ? 3 : 4)
     level._wdPushEvent?.(75, scene._state)
     return
   }
@@ -71,6 +155,7 @@ export function stepMotion(level, state) {
   if (!motion) return
   if ((motion.block1 || motion.block2) && !held(level._scene)) motion.block1 = motion.block2 = false
   if (motion.stopMove && !moving(level._scene)) motion.stopMove = false
+  if (motion.slide && (!level._scene._tower?.speed || moving(level._scene))) motion.slide = false
 }
 
 // Cache geometry separately from save data. Static blocks are indexed by
@@ -135,8 +220,8 @@ function applyVolume(level, item, player, ids, dt, motion) {
   const relative = +r[528] && distance
   const vertical = relative ? dy / distance : +r[5] ? -cos : cos
   const horizontal = relative ? dx / distance : +r[5] ? -sin : sin
-  player.yVelocity = bounded(player.yVelocity + force * vertical * dt, 60)
-  return scene._tower ? force * horizontal * dt : 0
+  player.yVelocity = bounded(player.yVelocity + force * (motion?.vertical ? horizontal : vertical) * dt, 60)
+  return scene._tower ? force * (motion?.vertical ? vertical : horizontal) * dt : 0
 }
 
 export function motionStep(level, forward, dt) {
@@ -165,7 +250,8 @@ export function motionStep(level, forward, dt) {
       if (!i) forward += push
     }
   }
-  return scene._tower ? Math.max(30 - scene._playerWorldX, forward) : forward
+  const position = motion?.vertical ? scene._state.y : scene._playerWorldX
+  return scene._tower ? Math.max(30 - position, forward) : forward
 }
 
 export function resetMotion(level, state) {

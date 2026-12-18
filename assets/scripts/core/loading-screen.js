@@ -45,6 +45,9 @@
   else show();
 })();
 function loadFont(scene, fontName, fontData) {
+  // A descriptor can finish even when its PNG exhausts the loader's retries.
+  // TextureManager.get would silently return __MISSING for every glyph.
+  if (!fontData || !scene.textures.exists(fontName) || scene.cache.bitmapFont.has(fontName)) return;
   const texture = scene.textures.get(fontName);
   const image = texture.source[0];
   const imageWidth = image.width;
@@ -70,6 +73,7 @@ function loadFont(scene, fontName, fontData) {
     if (lineType === "info") {
       fontConfig.size = parseInt(properties.size, 10);
     } else if (lineType === "common") {
+      if (Number(properties.scaleW) !== imageWidth || Number(properties.scaleH) !== imageHeight) return;
       fontConfig.lineHeight = parseInt(properties.lineHeight, 10);
     } else if (lineType === "char") {
       const charId = parseInt(properties.id, 10);
@@ -108,7 +112,9 @@ function loadFont(scene, fontName, fontData) {
       fontConfig.chars[kerningPair.second].kerning[kerningPair.first] = kerningPair.amount;
     }
   }
-  scene.cache.bitmapFont.add(fontName, { data: fontConfig, texture: fontName, frame: null });
+  if (fontConfig.size > 0 && fontConfig.lineHeight > 0 && fontConfig.chars[65]) {
+    scene.cache.bitmapFont.add(fontName, { data: fontConfig, texture: fontName, frame: null });
+  }
 }
 
 class BootScene extends Phaser.Scene {
@@ -267,12 +273,11 @@ class BootScene extends Phaser.Scene {
       sliderFill = this.add.tileSprite(sliderOriginX - 100, sliderOriginY - 2, 0, 14, "sliderBar");
       sliderFill.setOrigin(0, 0.5);
       this.add.image(sliderOriginX + 105, sliderOriginY, "GJ_WebSheet", "slidergroove.png").setOrigin(0.5, 0.5);
-      const goldFontData = this.cache.text.get("goldFontFnt");
-      if (goldFontData && !this.cache.bitmapFont.has("goldFont")) {
-        loadFont(this, "goldFont", goldFontData);
+      loadFont(this, "goldFont", this.cache.text.get("goldFontFnt"));
+      if (this.cache.bitmapFont.has("goldFont")) {
+        const msg = LOADING_MESSAGES[Math.floor(Math.random() * LOADING_MESSAGES.length)];
+        this.add.bitmapText(cx, cy + 187, "goldFont", msg, 30).setOrigin(0.5);
       }
-      const msg = LOADING_MESSAGES[Math.floor(Math.random() * LOADING_MESSAGES.length)];
-      this.add.bitmapText(cx, cy + 187, "goldFont", msg, 30).setOrigin(0.5);
       const robtopLogo = this.add.image(cx, cy - 130, "robTopLogo");
       robtopLogo.setScale(260 / robtopLogo.width);
       const gjLogo = this.add.image(cx, cy, "geometryDashLogo");
@@ -351,10 +356,11 @@ class BootScene extends Phaser.Scene {
       this.load.on("loaderror", () => {});
       this.load.once("complete", () => {
         if (sliderFill) sliderFill.width = 380;
-        const bigFontData = this.cache.text.get("bigFontFnt");
-        if (bigFontData) loadFont(this, "bigFont", bigFontData);
-        const gfd = this.cache.text.get("goldFontFnt");
-        if (gfd && !this.cache.bitmapFont.has("goldFont")) loadFont(this, "goldFont", gfd);
+        loadFont(this, "bigFont", this.cache.text.get("bigFontFnt"));
+        // Reuse the complete font entry, including its own atlas coordinates.
+        const fonts = this.cache.bitmapFont;
+        if (!fonts.has("bigFont") && fonts.has("goldFont")) fonts.add("bigFont", fonts.get("goldFont"));
+        if (!fonts.has("goldFont") && fonts.has("bigFont")) fonts.add("goldFont", fonts.get("bigFont"));
 
         localStorage.setItem('webdash_assets_loaded', 'true');
         localStorage.setItem('webdash_last_load_time', Date.now().toString());

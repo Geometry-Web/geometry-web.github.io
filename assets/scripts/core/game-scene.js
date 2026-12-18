@@ -2496,7 +2496,8 @@ class GameScene extends UIScene {
           this._firstPlay = false;
           this._audio.startMusic();
         }
-        this._pauseBtn.setVisible(true).setAlpha(0);
+        // A zero-alpha button is excluded from Phaser's first hit test.
+        this._pauseBtn.setVisible(true).setAlpha(window.hidePauseBtn ? 0 : 32 / 255);
         this.tweens.add({
           targets: this._pauseBtn,
           alpha: 75 / 255,
@@ -2771,10 +2772,17 @@ class GameScene extends UIScene {
       const _bothBallsBefore = this._isDual && this._state.isBall && this._state2.isBall;
       const _primaryGravityBefore = !!this._state.gravityFlipped;
       const _primarySharedBefore = this._getDualSharedSignature(this._state);
-      this._player.updateJump(verticalDelta);
-      this._state.y += this._state.yVelocity * verticalDelta;
-      this._playerWorldX += horizontalDelta;
-      this._player.checkCollisions(this._playerWorldX - centerX);
+      const verticalTravel = this._level._wdEffects?.motion?.vertical;
+      if (verticalTravel) {
+        if (this._isDual) this._arrowDualX ??= this._playerWorldX;
+        this._playerWorldX = this._player.stepVerticalArrow(this._playerWorldX, horizontalDelta, verticalDelta, centerX);
+      } else {
+        this._arrowDualX = null;
+        this._player.updateJump(verticalDelta);
+        this._state.y += this._state.yVelocity * verticalDelta;
+        this._playerWorldX += horizontalDelta;
+        this._player.checkCollisions(this._playerWorldX - centerX);
+      }
       const _primaryGravityChanged = this._isDual && !!this._state.gravityFlipped !== _primaryGravityBefore;
       const _waveGravitySync = _primaryGravityChanged && this._state.isWave && this._state2.isWave;
       let _primaryGravitySynced = false;
@@ -2797,15 +2805,17 @@ class GameScene extends UIScene {
         const _secondarySharedBefore = this._getDualSharedSignature(this._state2);
         const _secondaryBallInputGravity = this._state2.isBall && this._state2.upKeyPressed;
         const _secondarySpiderInputGravity = this._state2.isSpider && this._state2.upKeyPressed;
-        this._player2.updateJump(verticalDelta);
+        if (verticalTravel) {
+          this._arrowDualX = this._player2.stepVerticalArrow(this._arrowDualX ?? this._playerWorldX, horizontalDelta, verticalDelta, centerX);
+        } else this._player2.updateJump(verticalDelta);
         if (!this._state2.upKeyPressed) this._state.upKeyPressed = false;
         if (!this._state2.queuedHold) this._state.queuedHold = false;
         if (this._state2._orbActivationConsumedForPress) this._state._orbActivationConsumedForPress = true;
-        this._state2.y += this._state2.yVelocity * verticalDelta;
+        if (!verticalTravel) this._state2.y += this._state2.yVelocity * verticalDelta;
         if (_waveGravitySync) {
           this._syncDualGlobalsFromPrimary();
         }
-        this._player2.checkCollisions(this._playerWorldX - centerX);
+        if (!verticalTravel) this._player2.checkCollisions(this._playerWorldX - centerX);
         if (this._isDual && !this._state2.isDead && this._getDualSharedSignature(this._state2) !== _secondarySharedBefore) {
           this._syncDualGlobalsFromSecondary({
             skipBallInputGravity: _secondaryBallInputGravity,
@@ -2854,12 +2864,12 @@ class GameScene extends UIScene {
         if (!this._player._hitboxTrail) this._player._hitboxTrail = [];
         if (!this._player.p.isDead) {
           const _trailSize = this._player.p.isMini ? 18 : 30;
-          this._pushHitboxTrail(this._player._hitboxTrail, this._playerWorldX, this._player.p.y, this._player._rotation, _trailSize, this._player.p.isWave);
+          this._pushHitboxTrail(this._player._hitboxTrail, this._playerWorldX, this._player.p.y, this._player._worldRotation(), _trailSize, this._player.p.isWave);
         }
         if (this._isDual && !this._player2.p.isDead) {
           if (!this._player2._hitboxTrail) this._player2._hitboxTrail = [];
           const _trailSize2 = this._player2.p.isMini ? 18 : 30;
-          this._pushHitboxTrail(this._player2._hitboxTrail, this._playerWorldX, this._player2.p.y, this._player2._rotation, _trailSize2, this._player2.p.isWave);
+          this._pushHitboxTrail(this._player2._hitboxTrail, this._arrowDualX ?? this._playerWorldX, this._player2.p.y, this._player2._worldRotation(), _trailSize2, this._player2.p.isWave);
         }
       }
 
@@ -2880,6 +2890,7 @@ class GameScene extends UIScene {
         };
       }
         const applyColorTrigger = this._applyColorTriggerFn;
+        this._level.stepArrowChannels(playerX, this._state.y, this._colorManager);
         this._level.updateTouchContacts(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
         for (let colorTrigger of this._level.checkColorTriggers(playerX)) {
           applyColorTrigger(colorTrigger);
@@ -3115,7 +3126,7 @@ class GameScene extends UIScene {
     const playerScreenX = this._playerWorldX - this._cameraX;
     this._player.syncSprites(this._cameraX, this._cameraY, deltaTime / 1000, this._getMirrorXOffset(playerScreenX));
     if (this._isDual && !this._state2.isDead) {
-      this._player2.syncSprites(this._cameraX, this._cameraY, deltaTime / 1000, this._getMirrorXOffset(playerScreenX));
+      this._player2.syncSprites(this._cameraX, this._cameraY, deltaTime / 1000, this._getMirrorXOffset((this._arrowDualX ?? this._playerWorldX) - this._cameraX));
     }
     if (this._level.shakeOffsetX || this._level.shakeOffsetY) {
       this._player.applyShakeOffset(this._level.shakeOffsetX || 0, this._level.shakeOffsetY || 0);
@@ -3610,6 +3621,7 @@ _applyMirrorEffect() {
   _enableDualMode(portal = null) {
     if (this._isDual) return;
     this._isDual = true;
+    this._arrowDualX = null;
     this._dualBallSpawnGravityLock = false;
     this._dualBallOverlapResolved = false;
     this._state2.reset();

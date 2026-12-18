@@ -6255,22 +6255,17 @@ class UIScene extends Phaser.Scene {
 
       const dateText = this.add.bitmapText(textX, y, "goldFont", entry.date || "", 25).setOrigin(0, 0);
       scrollContent.add(dateText);
-      y += dateText.height + 22;
+      y += dateText.height + 16;
 
-      const titleTxt = this.add.bitmapText(textX, y, "bigFont", entry.title || "", 44).setOrigin(0, 0).setMaxWidth(textW);
+      const titleTxt = this.add.bitmapText(textX, y, "bigFont", entry.title || "", 35).setOrigin(0, 0).setMaxWidth(textW);
       scrollContent.add(titleTxt);
-      y += titleTxt.height + 22;
+      y += titleTxt.height + 18;
 
       (entry.notes || []).forEach((note) => {
-        const noteText = this.add.text(textX, y, note, {
-          fontFamily: "Arial, sans-serif",
-          fontSize: "20px",
-          color: "#ffffff",
-          wordWrap: { width: textW },
-          lineSpacing: 6
-        }).setOrigin(0, 0);
+        const noteText = this.add.bitmapText(textX, y, "bigFont", note, 23)
+          .setOrigin(0, 0).setMaxWidth(textW).setLineSpacing(7);
         scrollContent.add(noteText);
-        y += noteText.height + 18;
+        y += noteText.height + 15;
       });
 
       this._newsScroll.setContentHeight(y + 20 - viewT);
