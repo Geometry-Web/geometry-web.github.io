@@ -83,7 +83,9 @@ export function runEffect(level, trigger) {
     // must never recolor unrelated layers, the player, or the interface.
     const first=Number(raw[196]), last=Number(raw[197])
     state.restrictedShader = (first>0 && first<=15) || (last>=0 && last<15)
-  } else if (filters[id]) {
+  } else if (filters[id] && !state.restrictedShader) {
+    // Like WebGL passes, skip layer-only effects before queuing transitions.
+    // Hiding them only at draw time leaks them when all layers are restored.
     move(filters[id], id === 2922 ? clamp(raw[176], -3600, 3600) : clamp(raw[176], 0, 1))
   } else if (id === 3022) {
     const group=Number(raw[51])

@@ -832,11 +832,12 @@ class GameScene extends UIScene {
     }
     if (!window.gdtouchend) {
       window.gdtouchend = true;
-      window.addEventListener("touchend", (e) => {
-        if (e.touches && e.touches.length > 0) return;
-        if (window.kbIsDown?.("jump")) return;
-        this._releaseButton(true);
-      });
+      const releaseTouch = e => {
+        const scene = window._gameScene;
+        if (scene?._state && !scene._otherJumpInputHeld({ event: e })) scene._releaseButton(true);
+      };
+      window.addEventListener("touchend", releaseTouch);
+      window.addEventListener("touchcancel", releaseTouch);
     }
 
     this._buildHUD();
@@ -1529,6 +1530,14 @@ class GameScene extends UIScene {
     const ev = pointer?.event;
     if (!ev) return false;
     if (typeof ev.buttons === "number") return ev.buttons !== 0;
+    // A finger on a Tower direction button isn't a held jump. A second
+    // finger on the game canvas still is, even when a different touch ends.
+    if (ev.touches && this._tower) {
+      for (let i = 0; i < ev.touches.length; i++) {
+        if (ev.touches[i].target === this.game.canvas) return true;
+      }
+      return false;
+    }
     if (ev.touches) return ev.touches.length > 0;
     return false;
   }

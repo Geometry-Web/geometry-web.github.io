@@ -3,7 +3,7 @@ const integers = new Set(['k1', 'k6', 'k8', 'k16', 'k17', 'k23', 'k42', 'k45', '
 const utf8 = new TextEncoder()
 // The classic worker keeps relative importScripts paths in production too.
 const codecPath = import.meta.url.includes('/assets/scripts/platform/')
-  ? './codec.js?v=4' : '../assets/scripts/platform/codec.js?v=4'
+  ? './codec.js?v=5' : '../assets/scripts/platform/codec.js?v=5'
 const workerURL = new URL(codecPath, import.meta.url)
 let idleWorker, idleTimer
 

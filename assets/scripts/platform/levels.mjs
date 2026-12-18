@@ -77,9 +77,18 @@ const routes = new Set([
   '/getGJDailyLevel.php',
   '/getGJUserInfo20.php',
 ])
+function searchID(query) {
+  const term = query.get('str')
+  return +query.get('type') === 0 && /^[1-9]\d{0,9}$/.test(term) ? term : null
+}
 function validate(path, query, text) {
   if (!text || /^-\d+$/.test(text)) throw Error('No results or request rejected (' + (text || 'empty') + ')')
-  if (path === search) results(text)
+  if (path === search) {
+    const { levels } = results(text)
+    const id = searchID(query)
+    if (!levels.length || (id && levels.some(row => row[1] !== id)))
+      throw Error('Missing or mismatched level')
+  }
   if (path === download) {
     const data = fields(text.split('#')[0])
     if (!data[4] || (+query.get('levelID') > 0 && data[1] !== query.get('levelID')))
@@ -206,6 +215,15 @@ async function fallback(path, query, memory) {
       validate(path, query, disk.data)
       return { ...disk, source: 'cache' }
     } catch { /* Ignore corrupt entries. */ }
+  }
+  // An ID opened from a recently browsed page may have no standalone cache
+  // entry. Reuse the newest matching public metadata, never a download.
+  if (path === search && searchID(query) && +query.get('page') === 0) {
+    for (const [key, record] of [...cache].reverse()) {
+      if (!key.startsWith(search)) continue
+      const data = snapshotPage(search, query, { 'getGJLevels21:0:0': record.data })
+      if (data) return { data, time: record.time, source: 'memory', available: 1 }
+    }
   }
   const levelID = query.get('levelID')
   if (path === download && !includedFiles.has(levelID)) return

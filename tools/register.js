@@ -9,7 +9,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
       for (let i = 0; i < 120 && !window._gameScene?._menuActive; i++)
         await new Promise(resolve => setTimeout(resolve, 100))
       const files = [...new Set(performance.getEntriesByType('resource').map(e => e.name))]
-      for (const file of ['codec.js?v=4', 'level-scan.wasm?v=1'])
+      for (const file of ['codec.js?v=5', 'level-scan.wasm?v=1'])
         files.push(new URL('assets/scripts/platform/' + file, document.baseURI).href)
       const channel = new MessageChannel()
       const ready = new Promise(resolve => { channel.port1.onmessage = () => resolve(true) })

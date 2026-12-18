@@ -363,6 +363,23 @@ test('Integrated Phaser workflows', async () => {
     await tap('Edit Object')
     await p.locator('textarea').fill('{"solid":true,"note":"test"}')
     await click('Apply')
+    const clocks = await p.evaluate(() => {
+      const scene = _gameScene, level = scene._level
+      scene._startEditorPlaytest()
+      try {
+        // The imported fixture has a solid tile covering the spawn point.
+        scene._state.y = scene._state.lastY = 180
+        level._timeWarp = .5
+        WD.runEffect(level, { uid: 10001, effectId: 3614, raw: {80:1} })
+        WD.runEffect(level, { uid: 10002, effectId: 3614, raw: {80:2,469:1} })
+        scene._updateEditorPlaytest(20)
+        const timers = level._wdEffects.timers
+        return [timers[1].value, timers[2].value]
+      } finally {
+        scene._stopEditorPlaytest()
+      }
+    })
+    assert.deepEqual(clocks, [.01, .02])
     await p.evaluate(() => _gameScene._showEditorPauseMenu(true))
     await p.waitForTimeout(350)
     await snap('paused')

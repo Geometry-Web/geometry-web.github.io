@@ -50,17 +50,36 @@ async function inflate(bytes) {
     throw Error('Invalid or incomplete compressed data')
   return parts.join('') + decoder.decode()
 }
+// A binary zlib stream starts with a DEFLATE method, a valid window size
+// and a two-byte header divisible by 31. Detect it before decoding UTF-8.
+function compression(bytes) {
+  if (bytes[0] === 31 && bytes[1] === 139) return 'gzip'
+  if ((bytes[0] & 15) === 8 && bytes[0] <= 0x78 && (bytes[0] * 256 + bytes[1]) % 31 === 0)
+    return 'zlib'
+}
+function unpad(text) {
+  // Treat padding around compressed dictionaries the same as plain XML.
+  // Avoid stripping a final unrecognised property's literal spaces.
+  let data = text.trimStart()
+  if (data.endsWith('\0')) data = data.replace(/\0+$/, '')
+  if (data.startsWith('<') || data.startsWith('{')) return data.trimEnd()
+  const end = data.trimEnd()
+  return end.endsWith(';') ? end : data
+}
 async function unpack(bytes) {
   if (bytes.length > limit) throw Error('File exceeds 32 MiB')
   if (bytes[0] === 80 && bytes[1] === 75)
     throw Error('ZIP/GMD2 archives are unsupported. Extract a single XML level.')
-  if (bytes[0] === 31 && bytes[1] === 139) return { data: await inflate(bytes), encoding: 'gzip' }
-  const data = decoder.decode(bytes).replace(/\0+$/, '').trim()
+  const encoding = compression(bytes)
+  if (encoding) return { data: unpad(await inflate(bytes)), encoding }
+  const data = unpad(decoder.decode(bytes))
   if (data.startsWith('<') || data.includes(';') || data.startsWith('{')) return { data, encoding: 'UTF-8' }
-  return { data: await inflate(decode(data)), encoding: 'base64 + deflate/gzip' }
+  const decoded = decode(data.trimEnd())
+  if (!compression(decoded)) throw Error('Expected gzip or zlib level data')
+  return { data: unpad(await inflate(decoded)), encoding: 'base64 + deflate/gzip' }
 }
 const known = new Set(
-  '1 2 3 4 5 6 7 8 9 10 11 13 15 17 19 20 21 22 23 24 25 28 29 30 31 32 33 35 41 42 43 44 51 54 56 57 58 59 61 62 63 64 67 71 80 85 87 96 120 128 129 131 132 302 303 371 kWD kA2 kA3 kA4 kA8 kA11 kA28'.split(
+  '1 2 3 4 5 6 7 8 9 10 11 13 15 17 19 20 21 22 23 24 25 28 29 30 31 32 33 35 41 42 43 44 51 54 56 57 58 59 61 62 63 64 67 71 80 85 87 96 120 121 128 129 131 132 166 167 169 170 171 172 173 290 291 302 303 368 371 582 583 584 585 kWD kA2 kA3 kA4 kA8 kA11 kA28'.split(
     ' ',
   ),
 )
@@ -119,6 +138,7 @@ async function scanLevel(module, data, play) {
   if (!play) reserve(order + count * 8)
   const n = wasm.scan(input + first + 1, end, coordinates, play ? 0 : order)
   if (n < 0) return null
+  if (n > 300000) throw Error('Maximum 300,000 objects')
   if (play) return { header, body: data.slice(first + 1) }
   const points = new Float64Array(wasm.memory.buffer, coordinates, count * 2).slice()
   const sorted = new Uint32Array(wasm.memory.buffer, order, n).slice()
@@ -152,6 +172,7 @@ function parse(data) {
     maxY = -Infinity
   rows.forEach((row, i) => {
     if (!row) return
+    if (order.length >= 300000) throw Error('Maximum 300,000 objects')
     if (row.length > 1048576) throw Error('Record exceeds 1 MiB')
     const a = row.split(',')
     if (a.length % 2 && a.at(-1) === '') a.pop()

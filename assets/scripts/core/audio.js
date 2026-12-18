@@ -183,7 +183,7 @@ class AudioManager {
       if (!shouldPlay || !this._scene.cache.audio.exists(songKey)) return;
 
       if (nextFadeDuration !== null && nextFadeDuration !== undefined) {
-        this.fadeInMusic(nextFadeDuration);
+        this.fadeInMusic(nextFadeDuration, nextOffset);
       } else {
         this.startMusic(nextOffset);
       }
@@ -231,6 +231,8 @@ class AudioManager {
       return true;
     }
 
+    // Restart can queue the same song before the old decode resolves.
+    const request = this._onlineRequest = {};
     this._pendingOnlineSongLoadKey = songKey;
     this._pendingOnlineSongLoadOffset = startPosOffset;
     this._pendingOnlineSongFadeDuration = fadeDuration;
@@ -240,11 +242,11 @@ class AudioManager {
         // A downloaded song must work even when the metadata service is offline.
         // IndexedDB returns a fresh ArrayBuffer, safe to transfer to the decoder.
         const arrayBuf = await window.SongDB.load(songId);
-        if (this._pendingOnlineSongLoadKey !== songKey) return;
+        if (this._onlineRequest !== request || this._pendingOnlineSongLoadKey !== songKey) return;
         if (!arrayBuf) throw new Error("Song not downloaded manually");
         const decoded = await ctx.decodeAudioData(arrayBuf);
 
-        if (this._pendingOnlineSongLoadKey !== songKey) return;
+        if (this._onlineRequest !== request || this._pendingOnlineSongLoadKey !== songKey) return;
 
         const nextOffset = this._pendingOnlineSongLoadOffset;
         const nextFadeDuration = this._pendingOnlineSongFadeDuration;
@@ -264,7 +266,7 @@ class AudioManager {
         window._onlineSongArtist = info?.artist || (sameSong && window._onlineSongArtist) || "Unknown";
         level[3] = ["Local", window._onlineSongArtist];
         if (nextFadeDuration !== null && nextFadeDuration !== undefined) {
-          this.fadeInMusic(nextFadeDuration);
+          this.fadeInMusic(nextFadeDuration, nextOffset);
         } else {
           this.startMusic(nextOffset);
         }
@@ -280,6 +282,7 @@ class AudioManager {
           }).catch(() => {});
         }
       } catch (err) {
+        if (this._onlineRequest !== request) return;
         if (this._pendingOnlineSongLoadKey === songKey) {
           this._pendingOnlineSongLoadKey = null;
           this._pendingOnlineSongLoadOffset = 0;
@@ -295,6 +298,9 @@ class AudioManager {
     // Advance once per simulated frame, before time warp changes movement.
     // Keep load delays and a suspended AudioContext out of the song clock.
     if (!Number.isFinite(seconds) || seconds <= 0 || this._shouldUsePracticeSong()) return;
+    if (this._scene._paused || this._scene._editorPlaytestPaused) return;
+    const rate = this._scene._level?._wdEffects?.audio?.main?.rate;
+    if (Number.isFinite(rate)) seconds *= rate;
     if (this._pendingMusicLoadKey) this._pendingMusicLoadOffset += seconds;
     if (this._pendingOnlineSongLoadKey) this._pendingOnlineSongLoadOffset += seconds;
     const track = this._music;
@@ -390,7 +396,7 @@ class AudioManager {
     gainNode.gain.value = this._effectiveVolume();
     const dest = soundMgr.masterVolumeNode || soundMgr.destination || ctx.destination;
     gainNode.connect(dest);
-    const safeOffset = Math.max(0, Math.min(startOffset, audioBuffer.duration - 0.01));
+    const safeOffset = Math.max(0, startOffset) % audioBuffer.duration;
     const source = ctx.createBufferSource();
     source.buffer = audioBuffer;
     source.loop = true;
@@ -518,8 +524,9 @@ class AudioManager {
   setMusicVolume(newVolume) {
     this.setUserMusicVolume(newVolume / 0.8);
   }
-  fadeInMusic(durationMillis = 1000) {
-    this._songClock = null;
+  fadeInMusic(durationMillis = 1000, startPosOffset = 0) {
+    this._songClock = Math.max(0, this._getLevelSongStartOffset() + startPosOffset);
+    this._syncDelay = .4;
     this._disposeMusic();
     if (this._shouldUsePracticeSong()) {
       this.startMusic();
@@ -527,8 +534,7 @@ class AudioManager {
     }
     
     if (window._onlineSongBuffer?.duration && window._onlineSongKey === window.currentlevel?.[0]) {
-      const startOffset = this._getLevelSongStartOffset();
-      this._playOnlineBuffer(window._onlineSongBuffer, startOffset);
+      this._playOnlineBuffer(window._onlineSongBuffer, this._songClock);
       if (this._onlineGain) {
         this._onlineGain.gain.value = this._effectiveVolume();
       }
@@ -544,7 +550,7 @@ class AudioManager {
     }
 
     if (!this._scene.cache.audio.exists(songKey)) {
-      if (/^ng_song_\d+$/.test(String(songKey)) ? this._loadMissingOnlineSong(songKey, 0, durationMillis) : this._loadMissingOfficialSong(songKey, 0, durationMillis)) {
+      if (/^ng_song_\d+$/.test(String(songKey)) ? this._loadMissingOnlineSong(songKey, startPosOffset, durationMillis) : this._loadMissingOfficialSong(songKey, startPosOffset, durationMillis)) {
         this._setupAnalyser();
         return;
       }
@@ -557,6 +563,7 @@ class AudioManager {
       volume: 0
     });
     this._music.play();
+    if (this._music.duration > 0) this._music.seek = this._songClock % this._music.duration;
     this._setupAnalyser();
     this._scene.tweens.add({
       targets: this._music,

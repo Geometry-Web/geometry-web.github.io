@@ -52,7 +52,7 @@ function timerSource(trigger){
 function controlTimers(target,byControl,action){
   const state=this._wdEffects
   if(!state)return
-  for(const table of [state.timers,state.timeEvents]){
+  function control(table){
     for(const k in table){
       const clock=table[k]
       if(byControl?clock.controlId!==target:!clock.groups?.includes(target))continue
@@ -60,17 +60,35 @@ function controlTimers(target,byControl,action){
       else clock.blocked=+action===1
     }
   }
+  control(state.timers)
+  for(const key in state.timeEvents)control(state.timeEvents[key])
+}
+function crossed(before,after,threshold){
+  // A countdown can finish a few ulps above zero even with compensated sums.
+  const epsilon=Number.EPSILON*8*Math.max(1,Math.abs(before),Math.abs(threshold))
+  return after>before
+    ? before<threshold && after>=threshold-epsilon
+    : after<before && before>threshold && after<=threshold+epsilon
+}
+function collectEvents(state,key,before,after,delta,queue){
+  const events=state.timeEvents?.[key]
+  if(!events||before===after)return queue
+  for(const uid in events){
+    const event=events[uid]
+    if(event.blocked||!crossed(before,after,event.time))continue
+    delete events[uid]
+    queue??=[]
+    queue.push({at:(event.time-before)/delta,event})
+  }
+  return queue
+}
+function dispatch(level,queue){
+  if(!queue)return
+  queue.sort((a,b)=>a.at-b.at)
+  for(const {event} of queue)fire(level,event.target,event.inheritedRemap)
 }
 function checkTimeEvents(level,state,key,before,after){
-  if(before===after)return
-  for(const uid in state.timeEvents){
-    const event=state.timeEvents[uid]
-    if(event.key!==key||event.blocked)continue
-    if(before<event.time?after>=event.time:before>event.time&&after<=event.time){
-      delete state.timeEvents[uid]
-      fire(level,event.target,event.inheritedRemap)
-    }
-  }
+  dispatch(level,collectEvents(state,key,before,after,after-before))
 }
 function timer(state,key) {
   state.timers??={}
@@ -139,7 +157,7 @@ export function logic(level,trigger,state) {
       const clock=timer(state,key)
       const before=clock.value
       const rate=Number(r[470]??1)
-      Object.assign(clock,timerSource(trigger),{value:old&&+r[468]?before:+r[467]||0,
+      Object.assign(clock,timerSource(trigger),{value:old&&+r[468]?before:+r[467]||0,carry:0,
         rate:Number.isFinite(rate)?rate:1,ignoreWarp:!!+r[469],paused:!!+r[471],end:+r[474]?+r[473]||0:null,target})
       checkTimeEvents(level,state,key,before,clock.value)
       return
@@ -147,10 +165,12 @@ export function logic(level,trigger,state) {
     case 3615: {
       if(!key||!target)return
       const time=+r[473]||0,clock=state.timers?.[key]
-      const events=state.timeEvents??={}
+      // Index by timer as well as UID. Two spawned copies of the same
+      // listener can target separate remapped timers concurrently.
+      const events=(state.timeEvents??={})[key]??={}
       if(clock&&((clock.rate>0&&time>0&&clock.value>=time)||(clock.rate<0&&time<0&&clock.value<=time))){
         delete events[trigger.uid]
-        return fire(level,target)
+        return fire(level,target,trigger.inheritedRemap)
       }
       events[trigger.uid]={...timerSource(trigger),key,target,time}
       return
@@ -187,6 +207,7 @@ export function logic(level,trigger,state) {
       if(output===2){
         const clock=timer(state,target),before=clock.value
         clock.value=Math.max(-9999999,Math.min(9999999,result))
+        clock.carry=0
         checkTimeEvents(level,state,target,before,clock.value)
       }else {
         const whole=Math.max(-2147483648,Math.min(2147483647,Math.trunc(result)))
@@ -213,7 +234,7 @@ export function ease(step,t) {
 export function stepLogic(level,state,dt,force) {
   if((state.timers||state.timeEvents)&&!level._wdTimerControl)level._wdTimerControl=controlTimers
   if(state.scales) {
-    const changed=new Set()
+    let changed
     for(const k in state.scales){
       const scale=state.scales[k]
       if(scale.done&&!force)continue
@@ -223,23 +244,33 @@ export function stepLogic(level,state,dt,force) {
       const f=ease(scale,t)
       scale.x=scale.startX+(scale.toX-scale.startX)*f
       scale.y=scale.startY+(scale.toY-scale.startY)*f
+      changed??=new Set()
       changed.add(+k)
     }
-    if(changed.size)level._applyGroupTransforms(changed)
+    if(changed)level._applyGroupTransforms(changed)
   }
   if(dt<=0)return
   state.elapsed=(state.elapsed||0)+dt
+  let queue
   for(const key in state.timers){
     const clock=state.timers[key]
     if(clock.paused||clock.blocked||!clock.rate)continue
     const prev=clock.value
-    const crossed=value=>clock.rate>0?prev<value && clock.value>=value:prev>value && clock.value<=value
-    clock.value+=dt*clock.rate/(clock.ignoreWarp&&level._timeWarp>0?level._timeWarp:1)
-    if(clock.end!=null&&crossed(clock.end)){
+    // Preserve sub-frame fractions in checkpoints and across rate changes.
+    const delta=dt*clock.rate/(clock.ignoreWarp&&level._timeWarp>0?level._timeWarp:1)
+    const increment=delta-(clock.carry||0)
+    clock.value=prev+increment
+    clock.carry=(clock.value-prev)-increment
+    const stopped=clock.end!=null&&crossed(prev,clock.value,clock.end)
+    if(stopped){
       clock.value=clock.end
+      clock.carry=0
       clock.paused=true
-      fire(level,clock.target,clock.inheritedRemap)
     }
-    checkTimeEvents(level,state,+key,prev,clock.value)
+    // Only compare thresholds up to the stop. Order all clocks by the
+    // fraction of this frame at which each crossing actually occurred.
+    queue=collectEvents(state,key,prev,clock.value,delta,queue)
+    if(stopped&&clock.target)(queue??=[]).push({at:(clock.end-prev)/delta,event:clock})
   }
+  dispatch(level,queue)
 }

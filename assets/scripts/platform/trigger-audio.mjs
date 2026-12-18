@@ -333,12 +333,15 @@ export function stepAudio(level, state, dt) {
   const ctx = scene.sound?.context
   if (!ctx || scene._paused || scene._editorPlaytestPaused) return
   a.clock += dt
+  // Movement time is warped, but AudioContext advances in real seconds.
+  const playbackSpeed = globalThis.window?.isEditor ? 1 : globalThis.window?.speedHack || 1
+  const songDelta = dt * playbackSpeed / (level._timeWarp || 1)
   const musicGain = scene._audio?.getMusicVolume?.() ?? 1
   for (let i = a.voices.length - 1; i >= 0; i--) {
     const v = a.voices[i]
     advance(v, dt)
-    v.age += dt
-    v.position += v.rate * dt
+    v.age += songDelta
+    v.position += v.rate * songDelta
     let node = live.nodes.get(v)
     const buffer = node?.source.buffer || clip(level, live, v.sfx, v.id)
     if (v.stopped || buffer === false || (!buffer && v.age > 10)) { a.voices.splice(i,1); continue }
@@ -361,7 +364,7 @@ export function stepAudio(level, state, dt) {
     const ramp = Math.min(1, v.fadeIn > 0 ? v.age / v.fadeIn : 1, v.fadeOut > 0 ? (end - v.position) / v.fadeOut : 1)
     node.volume.gain.value = (v.sfx ? scene._sfxVolume ?? 1 : musicGain) * v.volume * ramp * attenuation(level, v.distance)
     node.source.loop = v.loop
-    node.source.playbackRate.value = v.rate
+    node.source.playbackRate.value = v.rate * playbackSpeed
     if (!node.started) { node.source.start(0, v.position); node.started = true }
   }
   for (const [v, node] of live.nodes) {
@@ -379,7 +382,12 @@ export function stepAudio(level, state, dt) {
     if (a.replaced) main.volume = 0
     else {
       main.volume = musicGain * a.main.volume * attenuation(level, a.main.distance)
-      if (a.main.rate !== 1 || live.changedSpeed) { main.setRate?.(a.main.rate); live.changedSpeed = true }
+      if (a.main.rate !== 1 || live.changedSpeed) {
+        // Phaser already applies part of the speed through its SoundManager.
+        const managerRate = scene._audio._onlineSource ? 1 : scene.sound.rate || 1
+        main.setRate?.(a.main.rate * playbackSpeed / managerRate)
+        live.changedSpeed = true
+      }
       if (!a.main.loop && !live.changedLoop) { main.setLoop?.(false); live.changedLoop = true }
     }
   }

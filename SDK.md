@@ -24,6 +24,23 @@ if (window.WebDashers?.apiVersion === 1 && !WebDashers.getItem('garden:tile')) {
 - `properties.solid` enables the built-in square collision type. Other items default to decoration. The editor stores a JSON copy of properties in each instance. Editing annotations does not change the registered collision or art.
 - For a trigger, use `triggerId` with a supported adapter. IDs 901, 1007, 1049, 1268, 1913 and 1935 select Move, Alpha, Toggle, Spawn, Zoom and Timewarp. `fields` maps numeric GD property keys to initial scalar values. Reserve 1, 2 and 3 for identity and coordinates. Values cannot contain commas or semicolons. Example zoom settings are `"triggerId": 1913, "fields": { "371": 1.25, "10": 0.5 }`. The extended handlers cover static camera (1914), camera offset (1916), rotation (2015), grayscale, sepia, invert and hue (2919–2922), background and ground changes (3029 and 3030), and end (3600). See [the adapter list](assets/scripts/platform/extensions.mjs) and [effect fields](assets/scripts/platform/effects.mjs) for exact behavior. Filters affect the entire canvas and camera targeting samples the group position when triggered.
 
+### Gameplay Arrow and channels
+
+In the editor, select **Gameplay arrow** in the trigger palette. Rotate or flip the arrow to set its orientation. The tip points along the travel axis and the base points toward the ground. **Edit Object** also accepts the numeric directions below.
+
+| Property | Meaning |
+| --- | --- |
+| 166 and 167 | Gravity and travel respectively. Use 1 for up, 2 for down, 3 for left or 4 for right. The axes must be perpendicular. |
+| 170 | Incoming trigger channel. A new run starts on channel 0. |
+| 171 and 173 | Turn on Change channel with 171 set to 1. Set 173 to the destination channel, defaulting to 0. |
+| 172 | Channel only. Keep travel and gravity unchanged. |
+| 169, 582 and 583 | Enable Edit velocity and set the X and Y modifiers for a change of axis. |
+| 368, 584 and 585 | Instant offset, Override velocity and Don't slide. |
+
+For a downward turn followed by a rightward exit, place a Gameplay Arrow (2900) with `166=4`, `167=2`, `171=1` and `173=1`. Place a second arrow lower down with `170=1`, `166=2`, `167=4`, `171=1` and `173=0`. The first fires at its X position. The second fires as the player descends past its Y position. Leave enough room to clear the player and obstacles.
+
+Positional triggers run in travel order on the active channel. A switch catches up previously unfired actions behind the player on that channel. Touch interactions also accept channel 0 as a wildcard. Solids and hazards remain physical across channels unless marked No Touch. Spawn groups run when activated independently of the positional timeline.
+
 ### Packs and level files
 
 The [sample pack](assets/scripts/platform/example.json) lists required metadata. Set `apiVersion` to 1, `gd` to `2.209`, `2.2091` or `*`, and `dependencies` to an array of required enabled pack IDs. The confirmation lists each requested permission. `items` adds item definitions, `labels` maps object IDs to Find labels, `theme` sets a hex accent for panel buttons, and `geode` attaches a note to the declared mod using `{ "id": "vendor.mod", "note": "Adds garden tiles" }`. Disable dependent packs before removing their dependencies. For menu colors and particles see [Sunset](assets/scripts/platform/sunset.webdashers.json).

@@ -313,30 +313,62 @@ export function startTower(scene) {
   scene._level._groundLine?.setVisible(false)
   const controls=document.createElement('div')
   controls.className='wd-tower-controls'
+  const held={left:new Set(),right:new Set()}
+  const clearDirections=()=>{
+    held.left.clear()
+    held.right.clear()
+    t.left=t.right=false
+  }
+  // A tab switch or app switch can swallow both pointerup and touchend.
+  // Clear Phaser's active pointer too, or it reasserts jump on the next frame.
+  const releaseInput=()=>{
+    clearDirections()
+    scene.input.resetPointers()
+    scene._spaceWasDown=false
+    scene._releaseButton(true)
+  }
+  const visibility=()=>{if(document.hidden)releaseInput()}
+  window.addEventListener('blur',releaseInput)
+  window.addEventListener('pagehide',releaseInput)
+  document.addEventListener('visibilitychange',visibility)
   for(const [dir,glyph] of [['left','◀'],['right','▶']]){
     const b=document.createElement('button')
     b.setAttribute('aria-label','Move '+dir)
     b.textContent=glyph
     b.onpointerdown=e=>{
+      if(e.button!==0 || controls.hidden)return
       e.preventDefault()
-      b.setPointerCapture(e.pointerId)
+      b.setPointerCapture?.(e.pointerId)
+      held[dir].add(e.pointerId)
       t[dir]=true
     }
-    b.onpointerup=b.onlostpointercapture=b.onpointercancel=()=>{t[dir]=false}
+    b.onpointerup=b.onlostpointercapture=b.onpointercancel=e=>{
+      held[dir].delete(e.pointerId)
+      t[dir]=held[dir].size>0
+    }
+    if(!b.setPointerCapture)b.onpointerleave=b.onpointerup
     controls.append(b)
   }
   const sync=()=>{
-    controls.hidden=!!(scene._paused||scene._levelWon||scene._menuActive)
-    if(controls.hidden)t.left=t.right=false
+    const hidden=!!(scene._paused||scene._levelWon||scene._menuActive)
+    if(controls.hidden===hidden)return
+    controls.hidden=hidden
+    if(hidden)clearDirections()
   }
+  sync()
   document.body.append(controls)
   scene.events.on('postupdate',sync)
   scene.events.once('shutdown',()=>{
+    window.removeEventListener('blur',releaseInput)
+    window.removeEventListener('pagehide',releaseInput)
+    document.removeEventListener('visibilitychange',visibility)
     controls.remove()
     scene.events.off('postupdate',sync)
     scene._tower=null
   })
-  t.checkpoints=window.levelObjects.filter(o=>+o.id===2063).map(o=>({x:o.x*2,y:o.y*2}))
+  // Spawn-only checkpoints must not become active just by crossing the marker.
+  t.checkpoints=window.levelObjects.filter(o=>+o.id===2063 && +o._raw?.[62]!==1 && +o._raw?.[121]!==1)
+    .map(o=>({x:o.x*2,y:o.y*2}))
 }
 export function towerSpawn(scene) {
   const t=scene._tower
@@ -350,7 +382,8 @@ export function towerSpawn(scene) {
   scene._cameraY=Math.max(0,y-220)
   scene._state.y=scene._state.lastY=y
   scene._state.yVelocity=0
-  scene._state.onGround=false
+  scene._state.onGround=scene._state.canJump=false
+  scene._player._towerSupport=null
   scene._player._lastCollisionWorldX=null
   scene._player._lastCollisionWorldY=null
 }

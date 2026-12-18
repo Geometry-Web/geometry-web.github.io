@@ -20,11 +20,12 @@ const id = n => Number.isSafeInteger(+n) && +n>0 && +n<1000000 ? +n : 0
 const fire = (level,g,inheritedRemap) => { if(id(g)) level._queueSpawnTrigger({targetGroup:+g,delay:0,inheritedRemap}) }
 const has = (level,g) => !!g && (level._wdGuides?.has(g)||level._groupSprites?.[g]?.length)
 const valid = (level,tr) => level._isTriggerSaveObjectLive(tr.uid) && !level._isTriggerToggledOff(tr)
+const playerX = (s,second) => second ? s._arrowDualX??s._playerWorldX : s._playerWorldX
 function hit(s, x, y, w, h, second=false) {
   if(second&&!s._isDual)return false
   const p=second?s._state2:s._state
   const half=p?.isMini?18:29
-  return p&&!p.isDead&&Math.abs(s._playerWorldX-x)<w+half&&Math.abs(p.y-y)<h+half
+  return p&&!p.isDead&&Math.abs(playerX(s,second)-x)<w+half&&Math.abs(p.y-y)<h+half
 }
 function testCollision(level,r){
   return level._collisionBlocksTouch(+r[80],+r[95],+r[138]===1,+r[200]===1)
@@ -42,11 +43,13 @@ function pushEvent(code,p,material=0,objectId=0){
   if(code===8)record(state,orbs[objectId],player,material)
   if(code===9)record(state,pads[objectId],player)
 }
-function inputs(s,p=s._state){
+function inputs(s,state,second=false){
+  const p=second?s._state2:s._state
+  const vertical=!!state.motion?.vertical
   const mode=p.isSwing?33:p.isSpider?32:p.isRobot?31:p.isWave?30:p.isUfo?29:p.isBall?28:p.isFlying?27:26
   return {jump:!!p.upKeyDown,ground:!!p.onGround,gravity:!!p.gravityFlipped,vy:p.yVelocity||0,
     mini:!!p.isMini,dual:!!s._isDual,mode,boost:!!p.isJumping,dash:!!p.isDashing,
-    mirror:!!p.mirrored,y:p.y||0,material:p._wdMaterial||0,
+    mirror:!!p.mirrored,vertical,height:(vertical?playerX(s,second):p.y)||0,material:p._wdMaterial||0,
     left:!!(s._tower?.left||globalThis.window?.kbDirectionDown?.('left')),
     right:!!(s._tower?.right||globalThis.window?.kbDirectionDown?.('right'))}
 }
@@ -82,21 +85,23 @@ function detect(state,now,prev,player){
   const falling=speed>14?78:speed>7?77:speed>2?76:0
   if(falling&&prev.falling!==falling)emit(falling)
   now.falling=falling
-  // Scene positions are double the serialized level coordinates.
-  now.drop=(!prev.ground&&now.gravity===prev.gravity?prev.drop||0:0)
-    +Math.max(0,(now.y-prev.y)*(now.gravity?1:-1))*.5
+  // Count distance along gravity only. Crossing an Arrow must not subtract
+  // one axis from the other or count forward travel as a fall.
+  const sameAxis=now.vertical===prev.vertical&&now.gravity===prev.gravity
+  now.drop=sameAxis?(!prev.ground?prev.drop||0:0)
+    +Math.max(0,(now.height-prev.height)*(now.gravity?1:-1))*.5:0
   if(!prev.ground&&now.ground){
-    const impact=Math.abs(prev.vy)
+    const impact=sameAxis?Math.abs(prev.vy):0
     if(impact>1)emit(impact>14?5:impact>8?4:impact>4?3:now.jumped?2:1)
     if(now.drop>11.75)emit(now.drop>454?68:now.drop>304?67:now.drop>154?66:65)
   }
 }
 function events(level,state){
-  const s=level._scene,now=inputs(s)
+  const s=level._scene,now=inputs(s,state)
   detect(state,now,state.inputs,1)
   state.inputs=now
   if(s._isDual&&s._state2){
-    const second=inputs(s,s._state2)
+    const second=inputs(s,state,true)
     detect(state,second,state.inputs2,2)
     state.inputs2=second
   }else state.inputs2=null
@@ -126,7 +131,10 @@ function persist(level,state,r){
   if(+r[491])table[key]=true
   else delete table[key]
   if(+r[438]){
-    if(+r[466]) { if(state.timers?.[key])state.timers[key].value=0 }
+    if(+r[466]) {
+      const clock=state.timers?.[key]
+      if(clock)clock.value=clock.carry=0
+    }
     else {
       level._itemCounts[key]=0
       level._checkCountTriggers?.(key,level._scene._colorManager)
@@ -183,8 +191,8 @@ export function runAdvanced(level,tr,state) {
     case 3604:{
       if(!g)return
       level._wdPushEvent=pushEvent
-      state.inputs??=inputs(s)
-      if(s._isDual&&s._state2)state.inputs2??=inputs(s,s._state2)
+      state.inputs??=inputs(s,state)
+      if(s._isDual&&s._state2)state.inputs2??=inputs(s,state,true)
       state.events??={}
       for(const key of new Set(String(r[430]||'').split('.').map(id).filter(Boolean).slice(0,128))){
         const listeners=state.events[key]??=[]
@@ -210,14 +218,14 @@ export function runAdvanced(level,tr,state) {
 }
 function followGroups(level,state,dt){
   const s=level._scene
-  const dirty=new Set()
+  let dirty
   for(const k in state.follows){
     const f=state.follows[k]
     if(!has(level,+k)||(!f.player&&!f.cam&&!has(level,f.group)))continue
     const p=f.player===2?s._state2:s._state
     if(f.player===2&&(!s._isDual||!p||p.isDead))continue
     const center=f.cam?{cx:s._cameraX,cy:screenHeight-s._cameraY}:
-      f.player?{cx:s._playerWorldX,cy:b(p.y)}:level._getGroupCenter(f.group)
+      f.player?{cx:playerX(s,f.player===2),cy:b(p.y)}:level._getGroupCenter(f.group)
     const {cx,cy}=level._getGroupCenter(+k)
     const t=f.remaining>0?Math.min(dt,f.remaining):dt
     const off=level._groupOffsets[k]??={x:0,y:0}
@@ -228,10 +236,11 @@ function followGroups(level,state,dt){
     f.vy+=(dy*rate-f.vy)*blend
     off.x+=f.vx*t
     off.y+=f.vy*t
+    dirty??=new Set()
     dirty.add(+k)
     if(f.remaining>0&&(f.remaining-=t)<=0)delete state.follows[k]
   }
-  if(dirty.size)level._applyGroupTransforms(dirty)
+  if(dirty)level._applyGroupTransforms(dirty)
 }
 function counterText(level,state,r){
   const s=level._scene

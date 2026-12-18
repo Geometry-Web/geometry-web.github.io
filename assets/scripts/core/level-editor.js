@@ -1361,8 +1361,9 @@ class LevelEditor {
     if (!this._editorPlaytestActive || this._editorPlaytestPaused) return;
 
     this._audio.update(deltaTime / 1000);
-    this._level.stepCameraZoom(deltaTime/1000);
+    // Match game-scene's clock for zoom, effects and timers. Audio stays in real time.
     deltaTime *= this._level._timeWarp;
+    this._level.stepCameraZoom(deltaTime / 1000);
     this._state.mirrored = false;
     this._state2.mirrored = false;
     this._bg.setFlipX(false);
