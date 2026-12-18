@@ -101,6 +101,8 @@ function menuTextures(scene) {
   })
 }
 
+// Keep this in the page module so Phaser scene restarts don't reopen News.
+let showedStartupNews = false
 export function createHome(scene, repo) {
   menuTextures(scene)
   const { width, height } = scene.scale.gameSize
@@ -167,7 +169,12 @@ export function createHome(scene, repo) {
 
   // A direct level launch still initializes the scene's menu navigation.
   if (scene.game.registry.get('autoStartGame')) return
-  reopenAccount(scene, () => account(scene))
+  if (!showedStartupNews) {
+    showedStartupNews = true
+    scene._buildNewsPopup()
+    // Account switches reload the page. Resume that flow after News closes.
+    scene._newsPopup.once('destroy', () => reopenAccount(scene, () => account(scene)))
+  }
   scene._bg.setTileScale(1.19)
   scene._bg.tilePositionX = 186
   let dust

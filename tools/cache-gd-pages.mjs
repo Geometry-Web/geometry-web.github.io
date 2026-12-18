@@ -47,6 +47,7 @@ for (let page = 1; page < Math.min(10, Math.ceil(total / 10)); page++)
 collect((await get('getGJGauntlets21')).slice(0,10), '3')
 for (let page = 1; page < 3; page++) await get('getGJLevelLists', {type: 6, page, str: ''})
 for (const type of [6, 1, 2]) await get('getGJLevels21', {type, page: 0}, type + ':')
+await get('getGJLevels21', { type:10, page:0, str:'5703070,137409445,137677336,116489424,4284013,56199846,10565740,13519' }, '10:')
 for (const str of ['Retray', 'Speed Racer']) await get('getGJLevels21', {type: 0, page: 0, str}, '0:')
 for (const [key, text] of Object.entries(pages)) {
   if (!key.startsWith('getGJLevels21:')) continue

@@ -3,12 +3,12 @@ const follow = {51:'Moving group',71:'Follow group',138:'Player 1',200:'Player 2
   298:'Speed',300:'Acceleration',306:'Only X',307:'Only Y',361:'Maximum speed'}
 const collision = {51:'On group',71:'Off group',138:'Player 1',200:'Player 2'}
 export const advancedFields = {
-  1615:{80:'Item ID',466:'Show timer',391:'Decimal places'},
+  1615:{80:'Item ID',466:'Show timer',390:'Special (-1 time, -2 points, -3 attempts)',389:'Seconds only',391:'Decimal places'},
   2062:{164:'Edge (1 left, 2 right, 3 top, 4 bottom)'},
   2899:{161:'Hide ground',162:'Hide player 1',163:'Hide player 2',165:'Disable P1 input',199:'Disable P2 input',532:'Hide attempts'},
   2925:{111:'Free mode',112:'Edit free camera',113:'Easing',114:'Padding'},
   3016:follow,3660:{...follow,564:'Direction in degrees'},3661:follow,
-  3604:{430:'Event IDs separated by dots',447:'Extra ID',525:'Player ID'},
+  3604:{430:'Event IDs separated by dots',447:'Material ID',525:'Player ID (0 either, 1 or 2)'},
   3609:{...collision,80:'Block A',95:'Block B'},
   3618:{51:'Group to rearm'},3640:collision,3655:collision,
   3641:{80:'Item ID',466:'Timer',491:'Persistent',438:'Reset value'},
@@ -17,51 +17,100 @@ export const advancedFields = {
 // Unlike position triggers these objects exist before the player reaches their X.
 export const passiveTriggers = new Set([1615,3640,3655])
 const id = n => Number.isSafeInteger(+n) && +n>0 && +n<1000000 ? +n : 0
-const fire = (level,g) => { if(id(g)) level._queueSpawnTrigger({targetGroup:+g,delay:0}) }
+const fire = (level,g,inheritedRemap) => { if(id(g)) level._queueSpawnTrigger({targetGroup:+g,delay:0,inheritedRemap}) }
 const has = (level,g) => !!g && (level._wdGuides?.has(g)||level._groupSprites?.[g]?.length)
 const valid = (level,tr) => level._isTriggerSaveObjectLive(tr.uid) && !level._isTriggerToggledOff(tr)
 function hit(s, x, y, w, h, second=false) {
+  if(second&&!s._isDual)return false
   const p=second?s._state2:s._state
   const half=p?.isMini?18:29
   return p&&!p.isDead&&Math.abs(s._playerWorldX-x)<w+half&&Math.abs(p.y-y)<h+half
 }
 function testCollision(level,r){
-  if(!+r[138]&&!+r[200])return level._collisionBlocksTouch(+r[80],+r[95])
-  for(const obj of level._collisionBlocks) {
-    if(obj.blockId!==+r[95]||!level._isCollisionBlockEnabled(obj))continue
-    const off=level._getCombinedGroupOffset(obj)
-    if(hit(level._scene,obj.x+off.x,obj.y-off.y,obj.half,obj.half,!!+r[200]))return true
-  }
-  return false
+  return level._collisionBlocksTouch(+r[80],+r[95],+r[138]===1,+r[200]===1)
 }
-function inputs(s) {
-  const p=s._state
-  return {jump:!!p.upKeyDown,ground:!!p.onGround,gravity:!!p.gravityFlipped,vy:p.yVelocity,
-    mini:!!p.isMini,dual:!!s._isDual,robot:!!p.isRobot,
-    left:!!(s._tower?.left||window.kbDirectionDown?.('left')),
-    right:!!(s._tower?.right||window.kbDirectionDown?.('right'))}
+const orbs={36:34,141:35,1333:36,84:37,1022:38,1330:39,1594:40,1704:41,1751:42,3004:43,3644:44}
+const pads={35:45,140:46,1332:47,67:48,3005:49}
+function record(state,code,player,material=0){
+  if(state?.events?.[code]) (state.pendingEvents??=[]).push({code,player,material})
 }
-function events(level,state) {
-  const now=inputs(level._scene), prev=state.inputs
-  state.inputs=now
+// Physical contacts can begin and end between render frames. Queue their
+// IDs in serializable state, without retaining a player or collider.
+function pushEvent(code,p,material=0,objectId=0){
+  const state=this._wdEffects,player=p===this._scene._state2?2:1
+  record(state,code,player,code===7||code===9?0:material)
+  if(code===8)record(state,orbs[objectId],player,material)
+  if(code===9)record(state,pads[objectId],player)
+}
+function inputs(s,p=s._state){
+  const mode=p.isSwing?33:p.isSpider?32:p.isRobot?31:p.isWave?30:p.isUfo?29:p.isBall?28:p.isFlying?27:26
+  return {jump:!!p.upKeyDown,ground:!!p.onGround,gravity:!!p.gravityFlipped,vy:p.yVelocity||0,
+    mini:!!p.isMini,dual:!!s._isDual,mode,boost:!!p.isJumping,dash:!!p.isDashing,
+    mirror:!!p.mirrored,y:p.y||0,material:p._wdMaterial||0,
+    left:!!(s._tower?.left||globalThis.window?.kbDirectionDown?.('left')),
+    right:!!(s._tower?.right||globalThis.window?.kbDirectionDown?.('right'))}
+}
+function detect(state,now,prev,player){
   if(!prev)return
-  function emit(number) {
-    const listeners=state.events[number]
-    if(!listeners)return
-    for(const tr of listeners) {
-      if(+tr.raw[447] || +tr.raw[525]>1 || !valid(level,tr))continue
-      fire(level,tr.raw[51])
+  const emit=(code,material=now.material)=>record(state,code,player,material)
+  if(!(player===1?state.disable1:state.disable2)){
+    if(now.jump!==prev.jump)emit(now.jump?69:70)
+    if(now.left!==prev.left)emit(now.left?71:72)
+    if(now.right!==prev.right)emit(now.right?73:74)
+    if(now.jump!==prev.jump){
+      if(now.mode===27)emit(now.jump?16:17)
+      if(now.mode===30)emit(now.jump?21:22)
+      if(now.mode===29&&now.jump&&now.boost)emit(15)
     }
   }
-  for(const [key,code] of [['jump',69],['left',71],['right',73],['gravity',10],['mini',56],['dual',57]]){
-    if(now[key]!==prev[key])emit(now[key]?code:key==='mini'?55:code+1)
+  if(now.mode!==prev.mode)emit(now.mode,0)
+  if(now.mini!==prev.mini)emit(now.mini?56:55,0)
+  if(now.dual!==prev.dual&&player===1)emit(now.dual?57:58,0)
+  if(now.mirror!==prev.mirror)emit(now.mirror?53:54,0)
+  if(now.dash!==prev.dash)emit(now.dash?23:24)
+  if(now.gravity!==prev.gravity){
+    emit(now.gravity?10:11)
+    if(now.mode===32)emit(18)
+    if(now.mode===28)emit(19)
+    if(now.mode===33)emit(20)
   }
+  if(now.mode===31&&now.boost!==prev.boost)emit(now.boost?13:14)
+  const jump=prev.ground&&!now.ground&&now.jump
+  if(jump&&now.mode===26)emit(12)
+  now.jumped=jump||!prev.ground&&prev.jumped
+  const speed=now.vy*(now.gravity?1:-1)
+  const falling=speed>14?78:speed>7?77:speed>2?76:0
+  if(falling&&prev.falling!==falling)emit(falling)
+  now.falling=falling
+  // Scene positions are double the serialized level coordinates.
+  now.drop=(!prev.ground&&now.gravity===prev.gravity?prev.drop||0:0)
+    +Math.max(0,(now.y-prev.y)*(now.gravity?1:-1))*.5
   if(!prev.ground&&now.ground){
-    const speed=Math.abs(prev.vy)
-    emit(speed<2?1:speed<5?2:speed<9?3:speed<14?4:5)
+    const impact=Math.abs(prev.vy)
+    if(impact>1)emit(impact>14?5:impact>8?4:impact>4?3:now.jumped?2:1)
+    if(now.drop>11.75)emit(now.drop>454?68:now.drop>304?67:now.drop>154?66:65)
   }
-  if(prev.ground&&!now.ground&&now.jump)emit(now.robot?13:12)
-  if(now.robot&&prev.jump&&!now.jump)emit(14)
+}
+function events(level,state){
+  const s=level._scene,now=inputs(s)
+  detect(state,now,state.inputs,1)
+  state.inputs=now
+  if(s._isDual&&s._state2){
+    const second=inputs(s,s._state2)
+    detect(state,second,state.inputs2,2)
+    state.inputs2=second
+  }else state.inputs2=null
+  const batch=state.pendingEvents
+  if(!batch?.length)return
+  const fired=new Set()
+  for(const e of batch.sort((a,b)=>a.code-b.code)){
+    for(const tr of state.events[e.code]){
+      if(fired.has(tr)||(+tr.raw[447]||0)!==e.material||(+tr.raw[525]&&+tr.raw[525]!==e.player)||!valid(level,tr))continue
+      fired.add(tr)
+      fire(level,tr.raw[51],tr.inheritedRemap)
+    }
+  }
+  batch.length=0
 }
 function ground(level, hidden){
   for(const layer of [level._groundTiles,level._ground2Tiles,level._ceilingTiles,level._ceiling2Tiles])
@@ -78,7 +127,10 @@ function persist(level,state,r){
   else delete table[key]
   if(+r[438]){
     if(+r[466]) { if(state.timers?.[key])state.timers[key].value=0 }
-    else level._itemCounts[key]=0
+    else {
+      level._itemCounts[key]=0
+      level._checkCountTriggers?.(key,level._scene._colorManager)
+    }
   }
 }
 export function resetCounts(level){
@@ -130,11 +182,13 @@ export function runAdvanced(level,tr,state) {
     }
     case 3604:{
       if(!g)return
+      level._wdPushEvent=pushEvent
       state.inputs??=inputs(s)
+      if(s._isDual&&s._state2)state.inputs2??=inputs(s,s._state2)
       state.events??={}
       for(const key of new Set(String(r[430]||'').split('.').map(id).filter(Boolean).slice(0,128))){
         const listeners=state.events[key]??=[]
-        if(!listeners.some(t=>t.uid===tr.uid))listeners.push(tr)
+        if(!listeners.some(t=>t.uid===tr.uid&&+t.raw[51]===g&&JSON.stringify(t.inheritedRemap)===JSON.stringify(tr.inheritedRemap)))listeners.push(tr)
       }
       break
     }
@@ -148,6 +202,7 @@ export function runAdvanced(level,tr,state) {
       for(const tr of level._timeWarpTriggers)if(tr.groups.includes(g)){
         level._timeWarpTouchActivated.delete(tr.uid)
         if(state.positions)delete state.positions[tr.uid]
+        if(state.sequenceTimes)delete state.sequenceTimes[tr.uid]
       }
       break
     case 3641:return persist(level,state,r)
@@ -160,6 +215,7 @@ function followGroups(level,state,dt){
     const f=state.follows[k]
     if(!has(level,+k)||(!f.player&&!f.cam&&!has(level,f.group)))continue
     const p=f.player===2?s._state2:s._state
+    if(f.player===2&&(!s._isDual||!p||p.isDead))continue
     const center=f.cam?{cx:s._cameraX,cy:screenHeight-s._cameraY}:
       f.player?{cx:s._playerWorldX,cy:b(p.y)}:level._getGroupCenter(f.group)
     const {cx,cy}=level._getGroupCenter(+k)
@@ -176,6 +232,21 @@ function followGroups(level,state,dt){
     if(f.remaining>0&&(f.remaining-=t)<=0)delete state.follows[k]
   }
   if(dirty.size)level._applyGroupTransforms(dirty)
+}
+function counterText(level,state,r){
+  const s=level._scene
+  const special=+r[390]||+r[80]
+  if(special===-2)return String(state.points??s._points??0)
+  if(special===-3)return String(s._levelAttempts??s._attempts??0)
+  if(special!==-1&&!+r[466])return String(level._itemCounts[+r[80]]||0)
+  const seconds=special===-1?s._playTime??state.elapsed:state.timers?.[+r[80]]?.value
+  const precision=Math.trunc(Math.min(6,Math.max(0,+r[391]||0)))
+  const value=Number(seconds||0)
+  if(+r[389]||Math.abs(value)<60)return value.toFixed(precision)
+  // Round once so the minute carries over when e.g. 119.98 is displayed at 1 decimal.
+  const total=Number(Math.abs(value).toFixed(precision))
+  const fraction=(total%60).toFixed(precision).padStart(precision?3+precision:2,'0')
+  return (value<0?'-':'')+Math.floor(total/60)+':'+fraction
 }
 function blocks(level,state) {
   const s=level._scene
@@ -194,13 +265,14 @@ function blocks(level,state) {
         label=s.add.bitmapText(0,0,'bigFont','',Math.max(8,Math.min(200,36*tr.scale))).setOrigin(.5).setDepth(12)
         level._wdCounters.set(tr.uid,label)
       }
-      const text=+r[466]?Number(state.timers?.[+r[80]]?.value||0).toFixed(Math.min(6,Math.max(0,+r[391]||0))):String(level._itemCounts[+r[80]]||0)
+      const text=counterText(level,state,r)
       if(text!==label.text)label.setText(text)
       label.setVisible(true).setPosition(x-s._cameraX,b(y)+s._cameraY)
       continue
     }
     const states=state.contacts??={}
-    const touching=enabled&&hit(s,x,y,tr.halfX,tr.halfY,!!+r[200])
+    const touching=!!(enabled&&((!+r[200]||+r[138])&&hit(s,x,y,tr.halfX,tr.halfY)||
+      +r[200]&&hit(s,x,y,tr.halfX,tr.halfY,true)))
     if(touching!==!!states[tr.uid]){
       states[tr.uid]=touching
       if(enabled)fire(level,touching?r[51]:r[71])
@@ -208,6 +280,7 @@ function blocks(level,state) {
   }
 }
 export function stepAdvanced(level,state,dt){
+  if(state.events&&!level._wdPushEvent)level._wdPushEvent=pushEvent
   if(dt>0){
     if(state.events)events(level,state)
     if(state.follows)followGroups(level,state,dt)
@@ -238,6 +311,7 @@ export function stepAdvanced(level,state,dt){
   return true
 }
 export function resetAdvanced(level,state){
+  level._wdPushEvent=null
   if(state?.hideGround)ground(level,false)
   if(state?.hideAttempts)level._scene._attemptsLabel?.setVisible(true)
   level._wdCounters?.forEach(label=>label.destroy())

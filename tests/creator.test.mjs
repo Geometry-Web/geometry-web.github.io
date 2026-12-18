@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { parseCollection, advancePath } from '../assets/scripts/platform/creator.mjs'
 import { claimChest } from '../assets/scripts/platform/rewards.mjs'
 import { recordOnline, totals } from '../assets/scripts/platform/progress.mjs'
-import { plugin } from '../assets/scripts/platform/extensions.mjs'
+import { item, plugin } from '../assets/scripts/platform/extensions.mjs'
 import { runEffect, stepEffects, resetEffects } from '../assets/scripts/platform/effects.mjs'
 
 test('Creator reads ordered level IDs and rejects malformed scores', () => {
@@ -54,6 +54,51 @@ test('Camera, end and shader changes reset on a new attempt', () => {
   assert.deepEqual([main.angle, main.coords, style.filter, level.endXPos], [15,[4,-10],'grayscale(1)',90])
   resetEffects(level)
   assert.deepEqual([main.angle, main.coords, style.filter, level.endXPos], [0,[0,0],'',480])
+})
+
+test('Custom trigger adapters support the active effect registry and reject unknown IDs', () => {
+  const adapter = {id:'test:trigger', name:'Trigger'}
+  for (const triggerId of [3604,2901,3022,901]) assert.equal(item({...adapter,triggerId}).triggerId,triggerId)
+  assert.throws(() => item({...adapter,triggerId:999999}),/Unsupported trigger/)
+})
+
+test('Gameplay offset composes with camera offsets, follows reversals and tracks zoom', () => {
+  const main = { zoom:2, setAngle(){return this}, setScroll(x,y){this.coords=[x,y]} }
+  const level = {_scene:{_tower:{speed:1},cameras:{main}, game:{canvas:{style:{}}}}}
+  runEffect(level,{effectId:1916,raw:{28:3,29:1}})
+  runEffect(level,{effectId:2901,raw:{290:20,291:42,10:1}})
+  stepEffects(level,.5)
+  assert.deepEqual(main.coords,[36,-2])
+  stepEffects(level,.5)
+  assert.deepEqual(main.coords,[66,-2])
+  level._scene._tower.speed=-1
+  stepEffects(level,1/60)
+  assert.ok(main.coords[0]>6 && main.coords[0]<66)
+  stepEffects(level,1)
+  assert.deepEqual(main.coords,[-54,-2])
+  main.zoom=1
+  level._scene._tower.speed=0
+  stepEffects(level,.01)
+  assert.deepEqual(main.coords,[-114,-2])
+  resetEffects(level)
+  assert.deepEqual(main.coords,[0,0])
+})
+
+test('Teleport to a guide releases the previous moving platform and queues an event', () => {
+  const p={onGround:true,canJump:true,yVelocity:5}
+  const events=[]
+  const scene={_state:p,_player:{_towerSupport:{},_lastCollisionWorldX:50}}
+  const level={_scene:scene,_wdGuides:new Map([[3,{uid:4}]]),_isTriggerSaveObjectLive:uid=>uid===4,
+    _getGroupCenter:()=>({cx:70,cy:180}),_wdPushEvent:code=>events.push(code)}
+  globalThis.b=y=>460-y
+  try {
+    runEffect(level,{effectId:3022,raw:{51:3}})
+    assert.deepEqual([scene._playerWorldX,p.y,p.lastY,p.yVelocity,p.canJump,p.onGround],[70,280,280,0,false,false])
+    assert.equal(scene._player._towerSupport,null)
+    assert.equal(scene._player._lastCollisionWorldX,null)
+    runEffect(level,{effectId:3022,raw:{51:5}})
+    assert.deepEqual(events,[59])
+  } finally { delete globalThis.b }
 })
 
 test('Sunset requests permission to change menu colors', () => {

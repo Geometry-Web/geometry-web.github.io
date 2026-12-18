@@ -92,7 +92,8 @@ function runtime(level, state) {
   if (level._wdAudio?.state === state) return level._wdAudio
   resetAudio(level)
   const scene = level._scene
-  const live = level._wdAudio = { state, nodes: new Map(), clips: new Map(), emitters: new Set() }
+  const live = level._wdAudio = { state, nodes: new Map(), clips: new Map(), emitters: new Set(),
+    loops: new Map(), looping: new Map() }
   live.dispose = () => resetAudio(level)
   live.checkPause = () => {
     const pause = scene._paused || scene._editorPlaytestPaused || scene._state?.isDead || scene._levelWon || scene._menuActive
@@ -100,8 +101,9 @@ function runtime(level, state) {
       for (const node of live.nodes.values()) release(node)
       live.nodes.clear()
     }
+    if (!pause && live.loops.size) updateLoops(level, live)
     for (const emitter of live.emitters) {
-      if (Math.abs(emitter.x - scene._playerWorldX) > 2400) emitter.destroy()
+      if (!emitter._wdLoop && Math.abs(emitter.x - scene._playerWorldX) > 2400) emitter.destroy()
       else emitter.setActive(!pause)
     }
   }
@@ -149,9 +151,36 @@ function center(level, id) {
   return id && (level._wdGuides?.has(id) || level._groupSprites?.[id]?.length) ? level._getGroupCenter(id) : null
 }
 
+// Looping particle objects in rooms above and below the player can fill every
+// emitter slot. Keep their definitions, but run only nearby loops. Revisit
+// the selection on camera movement, leaving four slots for bursts.
+function updateLoops(level, live) {
+  const scene = level._scene, camera = scene.cameras?.main
+  const width = scene.scale.width, height = scene.scale.height
+  const x = scene._cameraX + (camera?.scrollX || 0) + width / 2
+  const y = -scene._cameraY + (camera?.scrollY || 0) + height / 2
+  const zoom = camera?.zoom || 1
+  if (Math.abs(x - live.viewX) < 96 && Math.abs(y - live.viewY) < 96 &&
+      Math.abs(zoom - live.zoom) < .1) return
+  live.viewX = x
+  live.viewY = y
+  live.zoom = zoom
+  const radiusX = width / (2 * zoom) + 260, radiusY = height / (2 * zoom) + 260
+  const nearby = []
+  for (const def of live.loops.values()) {
+    const dx = (def.x - x) / radiusX, dy = (b(def.y) - y) / radiusY
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && !def.groups?.some(g => level.isGroupToggledOff?.(g)))
+      nearby.push({ def, distance:dx*dx + dy*dy })
+  }
+  if (nearby.length > 16) nearby.sort((a,b) => a.distance - b.distance)
+  const wanted = new Set(nearby.slice(0,16).map(item => item.def))
+  for (const [def, emitter] of live.looping) if (!wanted.has(def)) emitter.destroy()
+  for (const def of wanted) if (!live.looping.has(def)) particles(level,live,def,true)
+}
+
 // Particle key 145 is a position-dependent, "a"-separated list. The emitter
 // works in pixels (two per editor unit) with an inverted vertical axis.
-function particles(level, live, trigger) {
+function particles(level, live, trigger, loop = false) {
   const scene = level._scene
   if (window.enableLDM || !scene.add?.particles || !level.topContainer) return
   const raw = trigger.raw
@@ -159,8 +188,13 @@ function particles(level, live, trigger) {
   const group = +raw[51]
   if (!spawn && +raw[146]) return
   if (spawn && !group) return
+  if (!spawn && !loop && raw[145] && +String(raw[145]).split('a',2)[1] < 0) {
+    live.loops.set(trigger.uid ?? trigger, trigger)
+    live.viewX = undefined
+    return
+  }
   const defs = spawn ? level._timeWarpTriggers.filter(t => t.effectId === 2065 && t.groups?.includes(group)) : [trigger]
-  const position = spawn && center(level, +raw[71])
+  const position = spawn && (trigger.origin || center(level, +raw[71]))
   const vary = (base, spread) => num(base) + (Math.random() * 2 - 1) * num(spread)
   for (const def of defs) {
     if (live.emitters.size >= 20) break
@@ -197,7 +231,15 @@ function particles(level, live, trigger) {
     })
     level.topContainer.add(emitter)
     live.emitters.add(emitter)
-    emitter.once('destroy', () => live.emitters.delete(emitter))
+    if (loop) {
+      emitter._wdLoop = true
+      live.looping.set(def, emitter)
+    }
+    emitter.once('destroy', () => {
+      live.emitters.delete(emitter)
+      if (loop) live.looping.delete(def)
+      if (!loop && live.looping.size < 16) live.viewX = undefined
+    })
     emitter.once('complete', () => emitter.destroy())
     if (burst) emitter.explode(count)
   }

@@ -8,6 +8,7 @@ class PlayerState {
     this.lastGroundPosY = 30;
     this.yVelocity = 0;
     this.onGround = true;
+    this._wdMaterial = 0;
     this.canJump = true;
     this.isJumping = false;
     this.gravityFlipped = false;
@@ -3019,7 +3020,8 @@ if (this.p.isFlying || this.p.isUfo) {
     this._syncModeIcons();
     this._setGamemodeFlyBounds(false, 0);
   }
-  hitGround(skipBurst = false) {
+  hitGround(skipBurst = false, support = null) {
+    this.p._wdMaterial = support?._wdMaterial || 0;
     this._iconEffectBoostTrail = false;
     const _dashSliding = this._isDashSpinning();
     if (_dashSliding) skipBurst = true;
@@ -3940,6 +3942,8 @@ if (this.p.isFlying || this.p.isUfo) {
   }
   _headBlockCovers(worldX, faceY, left, right, halfSize, objects) {
     if (this.p.isFlying || this.p.isBall || this.p.isWave || this.p.isUfo || this.p.isSwing) return false;
+    // Platformer ceilings stop an upward jump. Classic courses require an H block.
+    if (this._scene?._tower) return true;
     return objects.some(obj => {
       if (obj.type !== hBlockType) return false;
       const rad = (obj.rotationDegrees || 0) * Math.PI / 180;
@@ -3952,7 +3956,8 @@ if (this.p.isFlying || this.p.isUfo) {
         faceY >= obj.y - hh - 1 && faceY <= obj.y + hh + 1;
     });
   }
-  _bonkHead(y) {
+  _bonkHead(y, block) {
+    this._gameLayer._wdPushEvent?.(6, this.p, block?._wdMaterial || 0, block?.objid || 0);
     this.p.y = y;
     this.p.yVelocity = 0;
     this.p.onGround = false;
@@ -4297,6 +4302,14 @@ if (this.p.isFlying || this.p.isUfo) {
   }
   _checkSnapJump(_0x1f801b) {
     if (this.p.isSwing) return;
+    if (this._scene._tower) {
+      // The classic fixed-speed jump alignment would nudge a walking player
+      // sideways. Track the actual support instead, including one-way lifts.
+      this._towerSupport = _0x1f801b.type === solidType && _0x1f801b._eeGroups?.length ? _0x1f801b : null;
+      this._towerSupportX = _0x1f801b.x;
+      this._towerSupportY = _0x1f801b.y;
+      return;
+    }
     const _0x483058 = [{
       dx: 240,
       dy: 60
@@ -4529,7 +4542,9 @@ if (this.p.isFlying || this.p.isUfo) {
     if (parseInt(gameObj.objid ?? 0, 10) !== 143) return false;
     const linkedObjectId = Number.isInteger(gameObj._eeObjectId) ? gameObj._eeObjectId : null;
     if (linkedObjectId === null) return false;
-    return this._gameLayer?._breakblock?.(linkedObjectId) ?? false;
+    const broken = this._gameLayer?._breakblock?.(linkedObjectId) ?? false;
+    if (broken) this._gameLayer._wdPushEvent?.(61, this.p);
+    return broken;
   }
 
   playerIsFalling() {
@@ -5371,8 +5386,29 @@ if (this.p.isFlying || this.p.isUfo) {
     }
     const playerSize = this.p.isMini ? 18 : 30;
     const waveHitSize = this.p.isMini ? 6 : 9;
-    const pieceWidth = _0x2f5078 + centerX;
+    let pieceWidth = _0x2f5078 + centerX;
     const previousWorldX = Number.isFinite(this._lastCollisionWorldX) ? this._lastCollisionWorldX : pieceWidth;
+    // Move triggers update colliders after each physics step. Consume the
+    // displacement once, before finding the next set of nearby contacts.
+    const support = this._towerSupport;
+    let supportDY = 0;
+    if (support) {
+      this._towerSupport = null;
+      if (this._scene._tower && this.p.onGround && !support.disabled && support.active !== false &&
+          Number.isFinite(this._lastCollisionWorldX) && this._lastCollisionWorldY === this.p.lastY) {
+        const dx = support.x - this._towerSupportX;
+        const dy = support.y - this._towerSupportY;
+        // Instant teleports and resets detach the rider. Shared X moves once in dual play.
+        if (Math.abs(dx) <= playerSize && Math.abs(dy) <= playerSize) {
+          if (this.p === this._scene._state && dx) {
+            pieceWidth += dx;
+            this._scene._playerWorldX = pieceWidth;
+          }
+          this.p.y += dy;
+          supportDY = dy;
+        }
+      }
+    }
     const playersY = this.p.y;
     const playersLastY = this.p.lastY;
     const previousCollisionWorldY = Number.isFinite(this._lastCollisionWorldY) ? this._lastCollisionWorldY : playersLastY;
@@ -5547,6 +5583,7 @@ if (this.p.isFlying || this.p.isUfo) {
               this.p.y = targetY;
               this.p.lastY = targetY;
               this.p.lastGroundPosY = targetY;
+              this._gameLayer._wdPushEvent?.(59, this.p);
               if (Math.abs(targetY - playersY) > 0.001) {
                 this.p.onGround = false;
                 this.p.canJump = false;
@@ -5759,6 +5796,7 @@ if (this.p.isFlying || this.p.isUfo) {
                 this.p._lastBluePadTick = physicsTick;
               }
             }
+            this._gameLayer._wdPushEvent?.(9, this.p, gameObj._wdMaterial || 0, _padId);
             const _grav = 2;
             const _fm = this.flipMod();
             let _padVel = 0;
@@ -5839,6 +5877,7 @@ if (this.p.isFlying || this.p.isUfo) {
           const _needsClick = !this.p._spiderOrbInputLocked && !_orbInputConsumedThisStep && !this.p._orbActivationConsumedForPress && ((this.p.isFlying || this.p.isUfo || this.p.isSwing) ? justPressed : (justPressed || (this.p.queuedHold && this.p.upKeyDown)));
           this.p.touchingRing = true;
           if (!this._touchingOrbObjects.has(gameObj)) {
+            this._gameLayer._wdPushEvent?.(7, this.p, gameObj._wdMaterial || 0, _orbId);
             this._orbRingHitEffect(gameObj);
           }
           _currentOrbTouches.add(gameObj);
@@ -5849,6 +5888,7 @@ if (this.p.isFlying || this.p.isUfo) {
               this._setDashHoldTicks(gameObj, dashHoldTicks);
               if (dashHoldTicks < 2) {
                 this._setObjectActivated(gameObj, true);
+                this._gameLayer._wdPushEvent?.(8, this.p, gameObj._wdMaterial || 0, _orbId);
                 _orbInputConsumedThisStep = true;
                 this._consumeOrbActivationInput();
                 const _dashRad = (gameObj.orbRotation || 0) * Math.PI / 180;
@@ -5881,6 +5921,7 @@ if (this.p.isFlying || this.p.isUfo) {
               }
             } else {
               this._setObjectActivated(gameObj, true);
+              this._gameLayer._wdPushEvent?.(8, this.p, gameObj._wdMaterial || 0, _orbId);
               _orbInputConsumedThisStep = true;
               this._consumeOrbActivationInput();
               if (_orbId === 3644) {
@@ -6018,6 +6059,8 @@ if (this.p.isFlying || this.p.isUfo) {
               continue;
             }
             this._setObjectActivated(gameObj, true);
+            if (gameObj.userCoinId !== undefined) this._gameLayer._wdPushEvent?.(62, this.p);
+            this._gameLayer._collectCoinActions(gameObj, this.p);
             if (gameObj._coinParticleEmitter) {
               gameObj._coinParticleEmitter._coinParticleStopped = true;
               gameObj._coinParticleEmitter.stop();
@@ -6110,7 +6153,7 @@ if (this.p.isFlying || this.p.isUfo) {
             const _away = this.p.gravityFlipped ? -1 : 1;
             this.p.y = _push.y;
             if (_push.hBlock) {
-              this._bonkHead(_push.y);
+              this._bonkHead(_push.y, gameObj);
             } else if (Number.isFinite(_push.shipHeadTangent)) {
               this.p.yVelocity = _push.shipHeadTangent;
               this._shipHeadSlopeContact = { obj: gameObj, gravityFlipped: !!this.p.gravityFlipped };
@@ -6159,6 +6202,15 @@ if (this.p.isFlying || this.p.isUfo) {
           } else {
             iscolliding = pieceWidth + _0x55559d > left && pieceWidth - _0x55559d < right && playersY + _0x55559d > top && playersY - _0x55559d < bottom;
           }
+          // A passable block has only a landing face. Use the previous feet,
+          // not the smaller damage box, so stacked rungs can be entered from
+          // either side or jumped through without catching a higher rung.
+          if (gameObj.passable) {
+            const flipped = this.p.gravityFlipped;
+            const prevY = playersLastY + (gameObj === support ? supportDY : 0);
+            const gap = flipped ? top - prevY - _solidSize : prevY - _solidSize - bottom;
+            if (gap < -0.01 || (flipped ? this.p.yVelocity < 0 : this.p.yVelocity > 0)) continue;
+          }
           if (this.p.isWave && !this._waveSlideActive) {
               if (!iscolliding) continue;
               if (window.noClip) {
@@ -6169,13 +6221,16 @@ if (this.p.isFlying || this.p.isUfo) {
               this.killPlayer();
               return;
           }
-          if (this._scene._tower && !this.p.isWave && !window.noClip &&
+          if (this._scene._tower && !gameObj.passable && !this.p.isWave && !window.noClip &&
               playersY - _solidSize < bottom - 1 && playersY + _solidSize > top + 1 &&
               playersLastY - _solidSize < bottom - .1 && playersLastY + _solidSize > top + .1) {
             const fromLeft = previousWorldX + _solidSize <= left + 1 && pieceWidth + _solidSize > left;
             const fromRight = previousWorldX - _solidSize >= right - 1 && pieceWidth - _solidSize < right;
             if (fromLeft || fromRight) {
-              this._scene._playerWorldX = fromLeft ? left - _solidSize : right + _solidSize;
+              // The next contact and the next physics step must both start at
+              // the resolved wall face, even if this step crossed by >1 px.
+              pieceWidth = fromLeft ? left - _solidSize : right + _solidSize;
+              this._scene._playerWorldX = pieceWidth;
               this._scene._tower.speed = 0;
               continue;
             }
@@ -6206,7 +6261,7 @@ if (this.p.isFlying || this.p.isUfo) {
             : this.p.yVelocity > 0 && playersLastY + _solidSize <= top + 2 && playersY + _solidSize >= top;
           if (headCrossing && pieceWidth + _solidSize - 5 > left && pieceWidth - _solidSize + 5 < right &&
               this._headBlockCovers(pieceWidth, headY, left, right, _solidSize, _0x198534)) {
-            this._bonkHead(headY + (this.p.gravityFlipped ? _solidSize : -_solidSize));
+            this._bonkHead(headY + (this.p.gravityFlipped ? _solidSize : -_solidSize), gameObj);
             continue;
           }
           if (iscolliding && !_safeOnSurface && !_slopeLeadIn) {
@@ -6223,7 +6278,7 @@ if (this.p.isFlying || this.p.isUfo) {
           if (pieceWidth + _solidSize - 5 > left && pieceWidth - _solidSize + 5 < right) {
             if (!this.p.gravityFlipped && _landBot && (this.p.yVelocity <= 0 || this.p.onGround)) {
               this.p.y = bottom + _solidSize;
-              this.hitGround();
+              this.hitGround(false, gameObj);
               _0x30410f = true;
               this.p.collideBottom = bottom;
               if (!this.p.isFlying) {
@@ -6233,7 +6288,7 @@ if (this.p.isFlying || this.p.isUfo) {
             }
             if (this.p.gravityFlipped && !this.p.isFlying && _landTop && (this.p.yVelocity >= 0 || this.p.onGround)) {
               this.p.y = top - _solidSize;
-              this.hitGround();
+              this.hitGround(false, gameObj);
               _0x30410f = true;
               this.p.onCeiling = true;
               this.p.collideTop = top;
@@ -6245,14 +6300,14 @@ if (this.p.isFlying || this.p.isUfo) {
             if (this.p.isUfo) {
               if (!this.p.gravityFlipped && _landTop && (this.p.yVelocity >= 0 || this.p.onGround)) {
                 this.p.y = top - _solidSize;
-                this.hitGround();
+                this.hitGround(false, gameObj);
                 this.p.onCeiling = true;
                 this.p.collideTop = top;
                 continue;
               }
               if (this.p.gravityFlipped && _landBot && (this.p.yVelocity <= 0 || this.p.onGround)) {
                 this.p.y = bottom + _solidSize;
-                this.hitGround();
+                this.hitGround(false, gameObj);
                 _0x30410f = true;
                 this.p.onCeiling = true;
                 this.p.collideTop = bottom;
@@ -6262,7 +6317,7 @@ if (this.p.isFlying || this.p.isUfo) {
             }
             if (_landTop && (this.p.yVelocity >= 0 || this.p.onGround) && (this.p.isFlying || this.p.isWave || this.p.isSwing)) {
               this.p.y = top - _solidSize;
-              this.hitGround();
+              this.hitGround(false, gameObj);
               this.p.onCeiling = true;
               this.p.collideTop = top;
               continue;
@@ -6283,7 +6338,7 @@ if (this.p.isFlying || this.p.isUfo) {
             }
             if (this.p.gravityFlipped && _landBot && (this.p.yVelocity <= 0 || this.p.onGround) && (this.p.isFlying || this.p.isWave || this.p.isSwing)) {
               this.p.y = bottom + _solidSize;
-              this.hitGround();
+              this.hitGround(false, gameObj);
               _0x30410f = true;
               this.p.onCeiling = true;
               this.p.collideTop = bottom;
@@ -6310,7 +6365,7 @@ if (this.p.isFlying || this.p.isUfo) {
         if (this.p.yVelocity * _away < 4) this.p.yVelocity = 4 * _away;
         this.p.onGround = false;
       } else {
-        this.hitGround(true);
+        this.hitGround(true, bestSlopeGameObj);
         if (bestSlopeCandidate.keepYVelocity !== null && bestSlopeCandidate.keepYVelocity !== undefined) {
           this.p.yVelocity = bestSlopeCandidate.keepYVelocity;
         }
@@ -6831,6 +6886,7 @@ if (this.p.isFlying || this.p.isUfo) {
     this._cleanupExplosion();
     this._endAnimating = false;
     this._lastLandObject = null;
+    this._towerSupport = null;
     this._lastXOffset = 0;
     this._gdIsOnSlope = false;
     this._gdWasOnSlope = false;

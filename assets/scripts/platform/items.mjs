@@ -287,11 +287,14 @@ function triggerName(id) {
     .replace(/(Com)?(Btn)?_001.png$/,'').replace(/([a-z])([A-Z])/g,'$1 $2')
 }
 const help = {
+  1268:'Separate each old and new ID with a dot. For example, 22.23.40.39 redirects 22 to 23 and 40 to 39 for this spawn. Use 0 to clear the table.',
+  1616:'Stop, pause or resume the source actions in a group. Enable Use control ID to match an assigned control ID.',
+  1815:'Watch two collision blocks or select a player in place of Block A. Activate group also runs its spawn triggers.',
   2062:'Use a guide group to bound one side of the camera. Set the group to zero to release it.',
   2065:'Enter particle values separated by the letter a. Assign a group for Spawn Particle.',
   2899:'Use 1 to enable an option and -1 to turn it off. Leave unchanged options blank.',
   2900:'Saved for export. Rotating the gameplay axes is unavailable in this player.',
-  2901:'Saved for export. Offset gameplay tracks are unavailable in this player.',
+  2901:'X shifts the camera ahead or behind by tenths of a block. Y is preserved for vertical gameplay on export.',
   2904:'Layer-restricted shaders are skipped. Whole-screen shader effects need WebGL.',
   3032:'Use the same animation ID on each frame and increase the frame index along the path.',
   3604:'Spawn a group on an event. For example, 69.70 listens for jump press and release.',
@@ -328,9 +331,11 @@ export function properties(scene) {
     const keys = { 135: "Hide in play", ...triggerFields[type] }
     if (getObjectFromId(first.id)?.type === 'trigger')
       Object.assign(keys, { 10: 'Duration', 11: 'Touch triggered', 51: 'Target group', 62: 'Spawn triggered', 87: 'Multi trigger', 30: "Easing", 85: "Easing rate", ...window.WD.effectFields?.[type], ...triggerFields[type] })
+    if ([901,1007,1346,1347,1814,1815,3614,3604].includes(+type)) keys[534] = 'Control ID'
+    if (getObjectFromId(first.id)?.type !== 'trigger') keys[446] = 'Material ID'
     const fields = row(p.inner)
     for (const [k, label] of Object.entries(keys)) {
-      const node = input(fields, label, raw[k], ['145','152','430','435'].includes(k)?'text':'number')
+      const node = input(fields, label, raw[k], ['145','152','430','435','442'].includes(k)?'text':'number')
       if (node.type === "number") node.step = "any"
       edits.push([k, node])
     }
@@ -378,7 +383,10 @@ export function properties(scene) {
         values[k]=node.value
         continue
       }
-      if (['152','435'].includes(k)) {
+      if (k==='442' && node.value==='0') { values[k]=''; continue }
+      if (['152','435','442'].includes(k)) {
+        if (k==='442' && (node.value.split('.').length>2048 || node.value.split('.').some(id=>+id<1||+id>999999)))
+          throw Error('Use up to 1024 ID pairs, with each ID between 1 and 999999.')
         if(!/^\d+\.\d+(?:\.\d+\.\d+)*$/.test(node.value)) throw Error('Enter pairs separated by dots.')
         values[k]=node.value
         continue
@@ -386,7 +394,8 @@ export function properties(scene) {
       if (
         !Number.isFinite(+node.value) ||
         (+node.value < 0 && ['10','51','71','80','95','392'].includes(k)) ||
-        (['11','62','87','135','110'].includes(k) && !['0', '1'].includes(node.value))
+        (['11','62','87','135','110','441','535'].includes(k) && +type!==3031 && !['0', '1'].includes(node.value)) ||
+        (k==='580' && !['0','1','2'].includes(node.value))
       )
         throw Error('Invalid trigger value.')
       values[k] = node.value
@@ -413,11 +422,12 @@ const triggerFields = {
   1611:{80:'Item ID',77:'Target count',56:'Activate',104:'Multi activate'},
   1615:{80:'Item ID'},1811:{80:'Item ID',77:'Count',88:'Comparison',56:'Activate'},
   1812:{56:'Activate'},1814:{90:'Speed',91:'Delay',92:'Offset',105:'Maximum speed'},
-  1815:{80:'Block A',95:'Block B',93:'On exit',56:'Activate group'},1816:{80:'Block ID',94:'Dynamic'},
+  1616:{535:'Use control ID',580:'Action (0 stop, 1 pause, 2 resume)'},
+  1815:{80:'Block A',95:'Block B',138:'Player 1',200:'Player 2',93:'On exit',56:'Activate group'},1816:{80:'Block ID',94:'Dynamic'},
   1817:{80:'Item ID',77:'Amount'},2900:{166:'Direction',167:'Mode',169:'Keep velocity',171:'New channel'},
   2901:{290:'X offset',291:'Y offset'},3022:{51:'Destination group'},
   901: {28:'Move X',29:'Move Y',30:'Easing'}, 1007:{35:'Opacity'},1049:{56:'Activate group'},
-  1268:{63:'Delay'}, 1346:{68:'Degrees',71:'Center group'}, 1347:{71:'Follow group',72:'X modifier',73:'Y modifier'},
+  1268:{63:'Delay',441:'Spawn ordered',442:'Remap ID pairs',556:'Delay variation'}, 1346:{68:'Degrees',69:'Full turns',70:'Lock rotation',71:'Center group'}, 1347:{71:'Follow group',72:'X modifier',73:'Y modifier'},
   1913:{371:'Zoom'},1914:{110:'Exit static',71:'Camera group',101:'Axis'},1916:{28:'Offset X',29:'Offset Y',101:'Axis'},
   1935:{120:'Time multiplier'},2015:{68:'Rotation in degrees'},2904:{192:'Disable all',196:'First shader layer',197:'Last shader layer'},2919:{176:'Grayscale'},2920:{176:'Sepia'},
   2921:{176:'Invert'},2922:{176:'Hue in degrees'},3029:{533:'Background'},3030:{534:'Ground'},

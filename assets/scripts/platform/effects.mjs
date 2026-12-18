@@ -13,7 +13,7 @@ export {resetCounts,passiveTriggers} from './advanced.mjs'
 export const effectFields = {...logicFields,...areaFields,...shaderFields,...motionFields,...advancedFields,...visualFields,...audioFields}
 export {groupScale} from './logic.mjs'
 // Whole-scene effects share the existing positional, touch and spawn scheduler.
-export const extraTriggers = new Set([...Object.keys(effectFields).map(Number).filter(id=>id!==3032 && id!==3642 && !passiveTriggers.has(id)),1914, 1916, 2015, 2904, 2919, 2920, 2921, 2922, 3022, 3029, 3030, 3600])
+export const extraTriggers = new Set([...Object.keys(effectFields).map(Number).filter(id=>id!==3032 && id!==3642 && !passiveTriggers.has(id)),1914, 1916, 2015, 2901, 2904, 2919, 2920, 2921, 2922, 3022, 3029, 3030, 3600])
 const filters = { 2919: 'grayscale', 2920: 'sepia', 2921: 'invert', 2922: 'hue-rotate' }
 const clamp = (v, min, max) => Math.min(max, Math.max(min, Number(v) || 0))
 
@@ -66,6 +66,9 @@ export function runEffect(level, trigger) {
     if (+raw[101] !== 1) move('y', clamp(raw[29], -500, 500) * -2)
   } else if (id === 2015) {
     move('angle', (+raw[452] ? state.values.angle || 0 : 0) + clamp(raw[68], -3600, 3600))
+  } else if (id === 2901) {
+    // Each unit leads by a tenth of a block along the current gameplay axis.
+    if (+raw[101] !== 2) move('lead', clamp(raw[290], -500, 500) * 6)
   } else if (id === 2904) {
     if (+raw[192]) {
       resetShaders(level, state, true)
@@ -83,11 +86,17 @@ export function runEffect(level, trigger) {
     move(filters[id], id === 2922 ? clamp(raw[176], -3600, 3600) : clamp(raw[176], 0, 1))
   } else if (id === 3022) {
     const group=Number(raw[51])
-    if(group && level._groupSprites?.[group]?.length) {
+    const guide=level._wdGuides?.get(group)
+    if(group && (level._groupSprites?.[group]?.length || (guide && level._isTriggerSaveObjectLive(guide.uid)))) {
       const {cx,cy}=level._getGroupCenter(group)
+      if (!Number.isFinite(cx) || !Number.isFinite(cy)) return
       scene._playerWorldX=cx
-      scene._state.y=scene._state.lastY=b(cy)
+      scene._state.y=scene._state.lastY=scene._state.lastGroundPosY=b(cy)
       scene._state.yVelocity=0
+      scene._state.onGround=scene._state.onCeiling=scene._state.canJump=false
+      scene._player._towerSupport=null
+      scene._player._streak?.breakPath()
+      level._wdPushEvent?.(59,scene._state)
       scene._player._lastCollisionWorldX=null
       scene._player._lastCollisionWorldY=null
       scene._cameraY=Math.max(0,scene._state.y-220)
@@ -150,9 +159,22 @@ export function stepEffects(level, dt, dirty = false) {
   stepAudio(level,state,dt)
   stepVisual(level,state,dt)
   if (stepAdvanced(level,state,dt)) dirty=true
+  if (values.lead != null) {
+    const sign=state.motion?.reversed ? -1 : 1
+    // Keep the last facing at rest. Ease across direction changes so the
+    // camera does not jump twice the offset on a single key press.
+    state.leadFacing=scene._tower ? Math.sign(scene._tower.speed)*sign || state.leadFacing || sign : sign
+    state.leadDirection ??= state.leadFacing
+    if (state.leadDirection !== state.leadFacing) {
+      state.leadDirection+=(state.leadFacing-state.leadDirection)*(1-Math.exp(-12*dt))
+      if (Math.abs(state.leadFacing-state.leadDirection)<.001) state.leadDirection=state.leadFacing
+    }
+    const lead=values.lead*state.leadDirection/Math.max(.1,scene.cameras.main.zoom || 1)
+    if (values.leadScroll!==lead) { values.leadScroll=lead; dirty=true }
+  }
   if (!dirty) return
   scene.cameras.main.setAngle(values.angle || 0).setScroll(
-    (values.x || 0) + (values.staticX || 0) + (values.edgeX || 0),
+    (values.x || 0) + (values.staticX || 0) + (values.edgeX || 0) + (values.leadScroll || 0),
     (values.y || 0) + (values.staticY || 0) + (values.freeY || 0) + (values.edgeY || 0))
   const style = state.restrictedShader ? '' : Object.values(filters).filter((name) => values[name])
     .map((name) => name + '(' + values[name] + (name === 'hue-rotate' ? 'deg)' : ')')).join(' ')

@@ -8,6 +8,12 @@ const packs = '/getGJMapPacks21.php'
 const gauntlets = '/getGJGauntlets21.php'
 const collections = new Set([lists, packs, gauntlets])
 const timedTypes = new Set([21, 22, 23])
+// These are already part of this project. Only match verified GD IDs.
+// In the original menu Bloodbath has a local slot number of 100.
+const includedFiles = new Map([
+  ['4284013', '4284013'], ['56199846', '56199846'],
+  ['116489424', '116489424'], ['10565740', '100'],
+])
 
 // Only public browsing pages and explicitly requested, positive-ID downloads
 // may survive a session. Give downloads their own bounded storage budget.
@@ -34,8 +40,14 @@ export function fields(line) {
   return data
 }
 export function results(text) {
-  const [levels, users = '', , paging = ''] = text.split('#')
+  const [levels, users = '', audio = '', paging = ''] = text.split('#')
   if (!levels) throw Error('Empty GD response')
+  const songs = new Map()
+  for (const song of audio.split('~:~')) {
+    const parts = song.split('~|~'), track = Object.create(null)
+    for (let i = 0; i + 1 < parts.length; i += 2) track[parts[i]] = parts[i+1]
+    if (track[1]) songs.set(track[1], {songName:track[2],songAuthor:track[4]})
+  }
   const names = new Map(
     users.split('|').map((row) => {
       const [user, creator, accountId] = row.split(':')
@@ -49,7 +61,7 @@ export function results(text) {
       .filter(Boolean)
       .map((row) => {
         const data = fields(row)
-        return { ...data, ...names.get(data[6]) }
+        return { ...data, ...names.get(data[6]), ...songs.get(data[35]) }
       }),
   }
 }
@@ -168,6 +180,24 @@ function snapshotPage(path, query, pages) {
   return data.join('#')
 }
 
+// Report how many rows can actually be opened on this device. Raw response
+// metadata still describes the remote index, which may have thousands of pages.
+function savedTotal(path, query, pages) {
+  if (path !== search && path !== lists) return
+  if ([...query.keys()].some(key => !transportKeys.has(key) && query.get(key))) return
+  const type = Number(query.get('type') || (path === lists ? 6 : 0))
+  const term = (query.get('str') || '').trim().toLowerCase()
+  if (type === 10 || (path === lists && (type !== 6 || term))) return
+  const key = path.slice(1,-4) + ':' + (path === search ? type + ':' : '')
+  let count = 0
+  for (let i = 0; ; i++) {
+    const text = pages[key + i + (term ? ':' + term : '')]
+    if (typeof text !== 'string') break
+    count += text.split('#', 1)[0].split('|').filter(Boolean).length
+  }
+  return count || undefined
+}
+
 async function fallback(path, query, memory) {
   if (memory) return { ...memory, source: 'memory' }
   const disk = await stored(path, query).catch(() => null)
@@ -177,28 +207,51 @@ async function fallback(path, query, memory) {
       return { ...disk, source: 'cache' }
     } catch { /* Ignore corrupt entries. */ }
   }
-  if (path === download) return
+  const levelID = query.get('levelID')
+  if (path === download && !includedFiles.has(levelID)) return
   const saved = await loadSnapshot()
   if (!saved) return
+  if (path === download) {
+    const match = snapshotPage(search, new URLSearchParams({str:levelID}), saved.pages)
+    if (!match) return
+    const file = await fetch('assets/levels/' + includedFiles.get(levelID) + '.txt', {
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!file.ok) return
+    const packed = (await file.text()).trim()
+    if (!/^H4sI[A-Za-z0-9+/_-]+=*$/.test(packed)) return
+    const [row, creators] = match.split('#')
+    const data = row + ':4:' + packed + '#' + creators
+    validate(path,query,data)
+    return {data,time:saved.time,source:'included'}
+  }
   const data = snapshotPage(path, query, saved.pages)
   if (data) {
     validate(path, query, data)
-    return { data, time: saved.time, source: 'snapshot' }
+    return { data, time: saved.time, source: 'snapshot', available: savedTotal(path, query, saved.pages) }
   }
 }
 
 function report(record, meta) {
   const { data, time, source } = record
-  const saved = source !== 'live'
-  const message = saved ? 'Saved results from ' + new Date(time).toLocaleString() : 'GD response received'
+  const saved = source !== 'live' && source !== 'gdbrowser'
+  const message = source === 'gdbrowser' ? 'Public results via GDBrowser' :
+    source === 'included' ? 'Playing the copy included with Geometry Web' :
+    saved ? 'Saved results from ' + new Date(time).toLocaleString() : 'GD response received'
   status.message = message
-  if (meta) Object.assign(meta, { time, source, saved, message })
+  if (meta) Object.assign(meta, { time, source, saved, message, available: record.available })
   return data
 }
 
 export function publicData(path, params = {}, refresh = false, meta) {
   if (!routes.has(path)) throw Error('Unknown GD service')
   const query = new URLSearchParams(params)
+  if (path === search) {
+    // The SDK and Phaser omit different default fields. Share their cache.
+    query.set('str', (query.get('str') || '').trim())
+    query.set('page', query.get('page') || '0')
+    query.set('type', query.get('type') || '0')
+  }
   query.set('gameVersion', '22')
   query.set('binaryVersion', '51')
   query.set('secret', 'Wmfd2893gb7')
@@ -223,16 +276,28 @@ export function publicData(path, params = {}, refresh = false, meta) {
       }, 2000)
     }
     try {
-      const res = await window.fetchGdApi(path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]),
-      })
-      if (!res.ok) throw Error('HTTP ' + res.status)
-      const text = (await res.text()).trim()
+      let text, source = 'live'
+      const allowBrowser = path === search && canSave && window.useDirectInternet
+      try {
+        const res = await window.fetchGdApi(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(allowBrowser ? 4000 : 18000)]),
+        })
+        if (!res.ok) throw Error('HTTP ' + res.status)
+        text = (await res.text()).trim()
+        validate(path, query, text)
+      } catch (directError) {
+        if (!allowBrowser || controller.signal.aborted || text === '-1') throw directError
+        const { browserSearch } = await import('./browser-levels.mjs')
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
+        text = await browserSearch(query, signal)
+        if (!text) throw directError
+        validate(path, query, text)
+        source = 'gdbrowser'
+      }
       status.bytes += new Blob([text]).size
-      validate(path, query, text)
       const record = { data: text, time: Date.now() }
       if (canSave) {
         if (text.length < 2000000) {
@@ -242,13 +307,13 @@ export function publicData(path, params = {}, refresh = false, meta) {
         }
         if (text.length < (path === download ? 8000000 : 2000000)) stored(path, query, record).catch(() => {})
       }
-      return { ...record, source: 'live' }
+      return { ...record, source }
     } catch (error) {
       const backup = canSave && await saved()
       if (backup) return backup
       if (canSave && (error instanceof TypeError || ['TimeoutError','AbortError'].includes(error.name))) {
         status.message = path === download
-          ? 'Download unavailable. No saved copy of this level on this device.'
+          ? 'No playable copy available. Try a saved level or import a GMD file.'
           : 'Live service unavailable. No saved results for this request.'
         throw new Error(status.message, { cause: error })
       }
@@ -310,31 +375,93 @@ function publicLevel(row) {
     difficulty: row[25] === '1' ? 'Auto' : row[17] === '1' ? 'Demon' :
       ['Unrated', 'Easy', 'Normal', 'Hard', 'Harder', 'Insane'][Math.round(+row[9]/10)] || 'Unrated',
     featured: +row[19] > 0, demon: +row[17] === 1, length: +row[15], songId: row[35],
-    fields: row,
+    songName: row.songName, songAuthor: row.songAuthor, fields: row,
   }
 }
-async function searchLevels(term = '', options = {}) {
+
+// Gameplay has its own per-player IndexedDB store. The HTTP cache is bounded
+// and may have evicted the original reply. Keep profile data out of that cache.
+async function profileCopy(id) {
+  let entry, file
+  try {
+    const bookmarks = JSON.parse(window.WDStore?.getItem('gd_saved_online_levels') || '[]')
+    entry = bookmarks.find(row => String(row?.id).replace(/^online_/, '') === id)
+  } catch { /* The level database is independent of browser preferences. */ }
+  try { file = await window.LevelDB?.load(id) } catch { /* Storage access is optional. */ }
+  const data = file?.levelString || entry?.levelString
+  if (typeof data !== 'string' || !data.trim()) return
+  if (file?.fields?.[1] && String(file.fields[1]) !== id) return
+  const name = file?.fields?.[2] || entry?.name
+  if (!name) return
+  const row = {
+    1:id, 2:name, 10:entry?.downloads, 12:file?.officialSong ?? entry?.officialSong,
+    14:entry?.likes, 15:entry?.length, 18:entry?.stars, 19:entry?.featured ? '1' : '0',
+    35:file?.customSongID || entry?.customSongID || '0', 37:entry?.coins, 38:entry?.coinsVerified ? '1' : '0',
+    42:entry?.epic, creator:entry?.author, accountId:entry?.accountId, songName:entry?.songName,
+    songAuthor:entry?.songAuthor, ...file?.fields,
+  }
+  // Legacy saves use numbers for these fields. Phaser and API clients expect
+  // the GD wire format's string values, and search must not include payloads.
+  row[1] = id
+  row[35] = String(row[35])
+  delete row[4]
+  return {
+    source:'profile', saved:true, time:file?.savedAt ?? entry?.savedAt ?? null,
+    message:'Using a level saved on this device', level:publicLevel(row), data,
+    songOffset:file?.songOffset ?? entry?.songOffset ?? 0,
+  }
+}
+
+async function searchLevels(term = '', options = {}, refresh = false) {
   const params = { type: 0, page: 0, ...options, str: String(term).trim() }
   if (!Number.isSafeInteger(+params.page) || +params.page < 0) throw Error('Invalid page')
   const meta = {}
-  const page = results(await publicData(search, params, false, meta))
+  const page = results(await publicData(search, params, refresh, meta))
   const [total, offset, size] = page.paging.split(':').map(Number)
-  return { ...meta, total, offset, size, levels: page.levels.map(publicLevel) }
+  return { ...meta, total: meta.available ?? total, offset, size, levels: page.levels.map(publicLevel) }
 }
 // The public service is read-only and separate from editable project saves.
 export const onlineAPI = Object.freeze({
   search: searchLevels,
-  async get(levelID) {
+  async get(levelID, { refresh = false } = {}) {
     const key = positiveID(levelID)
-    const { levels, ...meta } = await searchLevels(key)
-    const level = levels.find(row => row.id === key)
-    if (!level) throw Error('No matching level')
-    return { ...meta, level }
+    try {
+      const { levels, ...meta } = await searchLevels(key, {}, refresh)
+      const level = levels.find(row => row.id === key)
+      if (!level) throw Error('No matching level')
+      return { ...meta, level }
+    } catch (error) {
+      const saved = await profileCopy(key)
+      if (!saved) throw error
+      const {data, ...metadata} = saved
+      status.message = metadata.message
+      return metadata
+    }
   },
-  async download(levelID) {
+  async download(levelID, { preferSaved = false } = {}) {
+    const key = positiveID(levelID)
     const meta = {}
-    const text = await publicData(download, {levelID: positiveID(levelID)}, false, meta)
-    const row = fields(text.split('#')[0])
-    return { ...meta, level: publicLevel(row), data: row[4] }
+    let previous
+    const profile = () => previous ??= profileCopy(key)
+    if (preferSaved) {
+      const saved = await profile()
+      if (saved) {
+        status.message = saved.message
+        return saved
+      }
+    }
+    try {
+      const text = await publicData(download, {levelID: key}, false, meta)
+      const [raw, ...sections] = text.split('#')
+      const row = fields(raw)
+      const author = sections.find(part => part.startsWith(row[6] + ':'))
+      if (author) [,row.creator,row.accountId] = author.split(':')
+      return { ...meta, level: publicLevel(row), data: row[4] }
+    } catch (error) {
+      const saved = await profile()
+      if (!saved) throw error
+      status.message = saved.message
+      return saved
+    }
   },
 })

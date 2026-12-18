@@ -1491,6 +1491,7 @@ class LevelEditor {
                     this._colorManager.triggerColor(gs, colorTrigger.color, colorTrigger.duration, colorTrigger.copy);
                 }
             };
+            this._level.updateTouchContacts(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
             for (let colorTrigger of this._level.checkColorTriggers(playerX)) {
                 applyColorTrigger(colorTrigger);
             }
@@ -1507,6 +1508,7 @@ class LevelEditor {
 
             this._level.checkMoveTriggers(playerX);
             this._level.checkSpawnTriggers(playerX);
+            this._level.checkEnterEffectTriggers(playerX);
             if (this._level.checkTouchSpawnTriggers) {
                 this._level.checkTouchSpawnTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
@@ -1531,6 +1533,8 @@ class LevelEditor {
             }
             this._level.stepAlphaTriggers(subStepDelta / 60);
             this._level.checkRotateTriggers(playerX);
+            this._level.checkTouchRotateTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
+            this._level.checkTouchEnterEffects(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
             this._level.stepRotateTriggers(subStepDelta / 60);
             this._level.checkStopTriggers?.(playerX);
             if (this._level.checkTouchStopTriggers) {
@@ -1618,6 +1622,7 @@ class LevelEditor {
             }
             this._level.checkCountTriggers?.(playerX, this._colorManager);
             this._level.checkCollisionTriggers?.(playerX);
+            this._level.checkTouchCollisionTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
             this._level.updateCollisionTriggers?.();
             if (this._level.checkTouchCountTriggers) {
                 this._level.checkTouchCountTriggers(playerX, this._state.y, this._colorManager);
@@ -1633,6 +1638,7 @@ class LevelEditor {
                 }
             }
             this._level.checkPulseTriggers(playerX);
+            this._level.checkTouchPulseTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
             this._level.stepPulseTriggers(subStepDelta / 60, this._colorManager);
             this._level.checkTimeWarpTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
             this._colorManager.step(subStepDelta / 60);

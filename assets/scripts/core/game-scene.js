@@ -198,6 +198,7 @@ class PracticeMode {
       timestamp: Date.now()
     };
     this.checkpoints.push(checkpoint);
+    scene._level._wdPushEvent?.(60, playerState);
     const checkpointSprite = scene.add.image(playerWorldX, b(playerState.y), "GJ_GameSheet02", "checkpoint_01_001.png")
       .setOrigin(0.5, 0.5)
       .setScrollFactor(1)
@@ -2057,6 +2058,7 @@ class GameScene extends UIScene {
     this._level.resetTimeWarpTriggers();
     this._level.checkToggleTriggers?.(checkpoint.x);
     this._level.restoreTimeWarpState(checkpoint.timeWarpState, checkpoint.x);
+    this._level._wdPushEvent?.(64, this._state);
     this._level.checkPickupTriggers?.(checkpoint.x, this._colorManager);
     this._level.checkCountTriggers?.(checkpoint.x, this._colorManager);
     this._level.checkCollisionTriggers?.(checkpoint.x);
@@ -2148,6 +2150,18 @@ class GameScene extends UIScene {
   _updateBackground() {
     const mirrorDeltaX = this._cameraX - this._prevCameraX;
     const mirrorP = this._mirrorProgress();
+    // Extend the tile surface when the camera exposes its edges. Inverse
+    // tile scaling keeps parallax continuous without resizing the canvas.
+    const camera = this.cameras.main;
+    const cos = Math.abs(Math.cos(camera.rotation)), sin = Math.abs(Math.sin(camera.rotation));
+    const sx = Math.max(1, (cos + sin * screenHeight / screenWidth) / camera.zoom);
+    const sy = Math.max(1, (cos + sin * screenWidth / screenHeight) / camera.zoom);
+    if (this._bg.scaleX !== sx || this._bg.scaleY !== sy) {
+      const x = screenWidth * (1 - sx) / 2;
+      const y = screenHeight * (1 - sy) / 2;
+      this._bg.tilePositionX += x - this._bg.x;
+      this._bg.setPosition(x, y).setScale(sx, sy).setTileScale(1 / sx, 1 / sy);
+    }
     this._bg.tilePositionX += mirrorDeltaX * this._bgSpeedX * (1 - 2 * mirrorP);
     if (mirrorP > 0 && mirrorDeltaX) this._level.shiftGroundTiles(2 * mirrorP * mirrorDeltaX);
     this._prevCameraX = this._cameraX;
@@ -2155,7 +2169,7 @@ class GameScene extends UIScene {
     if (this._bgMirrorTileHeight > 0) {
       tileY = ((tileY % this._bgMirrorTileHeight) + this._bgMirrorTileHeight) % this._bgMirrorTileHeight;
     }
-    this._bg.tilePositionY = tileY;
+    this._bg.tilePositionY = tileY + this._bg.y;
   }
   _updateCameraY(_0xc7c517, snap = false) {
     let explosionPiece = this._cameraY;
@@ -2853,6 +2867,7 @@ class GameScene extends UIScene {
         };
       }
         const applyColorTrigger = this._applyColorTriggerFn;
+        this._level.updateTouchContacts(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
         for (let colorTrigger of this._level.checkColorTriggers(playerX)) {
           applyColorTrigger(colorTrigger);
         }
@@ -2892,6 +2907,8 @@ class GameScene extends UIScene {
         }
         this._level.stepAlphaTriggers(subStepDelta / 60);
         this._level.checkRotateTriggers(playerX);
+        this._level.checkTouchRotateTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
+        this._level.checkTouchEnterEffects(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
         this._level.stepRotateTriggers(subStepDelta / 60);
         this._level.checkStopTriggers?.(playerX);
         if (this._level.checkTouchStopTriggers) {
@@ -2979,6 +2996,7 @@ class GameScene extends UIScene {
         }
         this._level.checkCountTriggers?.(playerX, this._colorManager);
         this._level.checkCollisionTriggers?.(playerX);
+        this._level.checkTouchCollisionTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
         this._level.updateCollisionTriggers?.();
         if (this._level.checkTouchCountTriggers) {
           this._level.checkTouchCountTriggers(playerX, this._state.y, this._colorManager);
@@ -2994,6 +3012,7 @@ class GameScene extends UIScene {
           }
         }
         this._level.checkPulseTriggers(playerX);
+        this._level.checkTouchPulseTriggers(playerX, this._state.y, this._isDual && !this._state2.isDead ? this._state2.y : null);
         this._level.stepPulseTriggers(subStepDelta / 60, this._colorManager);
         this._colorManager.step(subStepDelta / 60);
         this._level.checkEnterEffectTriggers(playerX);

@@ -6,11 +6,13 @@ export const logicFields = {
   2067:{71:'Center group',150:'Scale X',151:'Scale Y',153:'Divide X',154:'Divide Y'},
   2068:{152:'Groups and weights (ID.weight.ID.weight)'},
   2899:{162:'Hide player 1',163:'Hide player 2'},
-  3607:{435:'Groups and repetitions (ID.count.ID.count)'},
-  3614:{80:'Timer ID',467:'Start time',470:'Speed',471:'Start paused',473:'Stop time',474:'Stop at time'},
-  3615:{80:'Timer ID',473:'Target time'},3617:{80:'Timer ID',472:'Action'},
-  3619:{80:'Item 1',95:'Item 2',476:'Type 1',477:'Type 2',478:'Output type',479:'Modifier',480:'Assignment',481:'Operator 1',482:'Operator 2'},
-  3620:{80:'Item 1',95:'Item 2',71:'False group',476:'Type 1',477:'Type 2',479:'Modifier 1',480:'Operator 1',481:'Operator 2',482:'Comparison',483:'Modifier 2',484:'Tolerance'},
+  3607:{435:'Groups and repetitions (ID.count.ID.count)',436:'End mode (0 stop, 1 loop, 2 last)',437:'Minimum interval (s)',438:'Reset after (s)',439:'Reset one step at a time'},
+  3614:{80:'Timer ID',467:'Start time',468:'Keep current value',469:'Ignore time warp',470:'Speed',471:'Start paused',473:'Stop time',474:'Stop at time',534:'Control ID'},
+  3615:{80:'Timer ID',473:'Target time',534:'Control ID'},3617:{80:'Timer ID',472:'Action (1 pause, 2 resume)'},
+  3619:{51:'Output ID',80:'Item 1',95:'Item 2',476:'Type 1',477:'Type 2',478:'Output type',479:'Modifier',480:'Assignment',481:'Operator 1',482:'Operator 2',
+    485:'Round expression (1 nearest, 2 floor, 3 ceil)',486:'Round result',578:'Expression sign (1 absolute, 2 negate)',579:'Result sign'},
+  3620:{80:'Item 1',95:'Item 2',51:'True group',71:'False group',476:'Type 1',477:'Type 2',479:'Modifier 1',480:'Operator 1',481:'Operator 2',482:'Comparison (0 =, 1 >, 2 ≥, 3 <, 4 ≤, 5 ≠)',483:'Modifier 2',484:'Tolerance',
+    485:'Round left (1 nearest, 2 floor, 3 ceil)',486:'Round right',578:'Left sign (1 absolute, 2 negate)',579:'Right sign'},
 }
 const id=v=>Number.isInteger(+v)&&+v>0&&+v<=999999?+v:0
 function pairList(raw) {
@@ -22,8 +24,8 @@ function pairList(raw) {
   }
   return pairs
 }
-function fire(level,group) {
-  if(id(group)) level._queueSpawnTrigger({targetGroup:+group,delay:0})
+function fire(level,group,inheritedRemap) {
+  if(id(group)) level._queueSpawnTrigger({targetGroup:+group,delay:0,inheritedRemap})
 }
 function math(a,op,b) {
   const v=op===1?a+b:op===2?a-b:op===3?a*b:op===4?(b?a/b:0):b
@@ -31,10 +33,44 @@ function math(a,op,b) {
 }
 function get(level,state,type,key){
   if(type===2)return state.timers?.[key]?.value||0
-  if(type===3)return +level._scene._points||0
-  if(type===4)return state.elapsed||0
-  if(type===5)return +level._scene._attempts||0
+  if(type===3)return state.points??(+level._scene._points||0)
+  if(type===4)return level._scene._playTime??state.elapsed??0
+  if(type===5)return level._scene._levelAttempts??level._scene._attempts??0
   return level._itemCounts?.[key]||0
+}
+function transform(v,round,sign){
+  if(!Number.isFinite(v))return 0
+  if(+round===1)v=Math.sign(v)*Math.round(Math.abs(v))
+  if(+round===2)v=Math.floor(v)
+  if(+round===3)v=Math.ceil(v)
+  return +sign===1?Math.abs(v):+sign===2?-v:v
+}
+function timerSource(trigger){
+  return {groups:trigger.groups||[],controlId:trigger.controlId||0,blocked:false,inheritedRemap:trigger.inheritedRemap}
+}
+// Stop is independent of the timer's own Time Control pause flag.
+function controlTimers(target,byControl,action){
+  const state=this._wdEffects
+  if(!state)return
+  for(const table of [state.timers,state.timeEvents]){
+    for(const k in table){
+      const clock=table[k]
+      if(byControl?clock.controlId!==target:!clock.groups?.includes(target))continue
+      if(!action)delete table[k]
+      else clock.blocked=+action===1
+    }
+  }
+}
+function checkTimeEvents(level,state,key,before,after){
+  if(before===after)return
+  for(const uid in state.timeEvents){
+    const event=state.timeEvents[uid]
+    if(event.key!==key||event.blocked)continue
+    if(before<event.time?after>=event.time:before>event.time&&after<=event.time){
+      delete state.timeEvents[uid]
+      fire(level,event.target,event.inheritedRemap)
+    }
+  }
 }
 function timer(state,key) {
   state.timers??={}
@@ -72,8 +108,20 @@ export function logic(level,trigger,state) {
       let index
       if(kind===2068)index=Math.random()*count
       else {
-        index=state.positions[trigger.uid]||0
-        state.positions[trigger.uid]=(index+1)%count
+        const uid=trigger.uid, now=state.elapsed||0
+        const previous=(state.sequenceTimes??={})[uid]
+        index=state.positions[uid]||0
+        if(previous!=null){
+          const gap=now-previous
+          if(gap+1e-9<+r[437])return
+          if(+r[438]>0&&gap>=+r[438]){
+            index=+r[439]?Math.max(0,index-Math.floor(gap/+r[438])):0
+          }
+        }
+        if(index>=count)return
+        const mode=+r[436]||0
+        state.sequenceTimes[uid]=now
+        state.positions[uid]=mode===1?(index+1)%count:Math.min(index+1,mode===2?count-1:count)
       }
       for(const [group,n] of pairs){
         if(index<n)return fire(level,group)
@@ -87,35 +135,63 @@ export function logic(level,trigger,state) {
       return
     case 3614: {
       if(!key)return
+      const old=state.timers?.[key]
       const clock=timer(state,key)
-      if(+r[468] && !clock.paused)return
-      Object.assign(clock,{value:+r[467]||0,rate:Number(r[470]??1),paused:!!+r[471],end:+r[474]?+r[473]||0:null,target})
+      const before=clock.value
+      const rate=Number(r[470]??1)
+      Object.assign(clock,timerSource(trigger),{value:old&&+r[468]?before:+r[467]||0,
+        rate:Number.isFinite(rate)?rate:1,ignoreWarp:!!+r[469],paused:!!+r[471],end:+r[474]?+r[473]||0:null,target})
+      checkTimeEvents(level,state,key,before,clock.value)
       return
     }
-    case 3615:
-      if(key&&target)(state.timeEvents??={})[trigger.uid]={key,target,time:+r[473]||0}
+    case 3615: {
+      if(!key||!target)return
+      const time=+r[473]||0,clock=state.timers?.[key]
+      const events=state.timeEvents??={}
+      if(clock&&((clock.rate>0&&time>0&&clock.value>=time)||(clock.rate<0&&time<0&&clock.value<=time))){
+        delete events[trigger.uid]
+        return fire(level,target)
+      }
+      events[trigger.uid]={...timerSource(trigger),key,target,time}
       return
+    }
     case 3617: {
-      const clock=timer(state,key)
+      const clock=state.timers?.[key]
+      if(!clock)return
       clock.paused=+r[472]!==2
-      if(!+r[472])clock.value=0
       return
     }
     case 3619:
     case 3620: {
-      const a=get(level,state,+r[476],key),b=get(level,state,+r[477],id(r[95]))
+      const second=id(r[95]),typeA=+r[476]||0,typeB=+r[477]||0
+      // Legacy projects omit type for ordinary item IDs. A missing operand
+      // with no ID is a literal modifier (e.g. The Sewers' 28 coin check).
+      const hasA=!!(typeA||key),hasB=!!(typeB||second)
+      const a=get(level,state,typeA,key),b=get(level,state,typeB,second)
+      const first=v=>transform(v,r[485],r[578])
+      const last=v=>transform(v,r[486],r[579])
       if(kind===3620){
-        const left=math(a,+r[480]||3,Number(r[479]??1)),right=math(b,+r[481]||3,Number(r[483]??1))
-        const same=Math.abs(left-right)<=Math.abs(+r[484]||0)
-        const ok=[same,left>right,left>=right,left<right,left<=right,!same][+r[482]||0]
+        const leftMod=Number(r[479]??(hasA?1:0)),rightMod=Number(r[483]??(hasB?1:0))
+        const left=first(hasA?math(a,+r[480]||3,leftMod):leftMod)
+        const right=last(hasB?math(b,+r[481]||3,rightMod):rightMod)
+        const d=left-right,tol=Math.abs(+r[484]||0),same=Math.abs(d)<=tol
+        const ok=[same,d>-tol,d>=-tol,d<tol,d<=tol,!same][+r[482]||0]
         return fire(level,ok?target:r[71])
       }
-      if(!target)return
-      const v=math(math(a,+r[481]||1,b),+r[482]||3,Number(r[479]??1))
-      const result=math(get(level,state,+r[478],target),+r[480],v)
-      if(+r[478]===2)timer(state,target).value=result
-      else {
-        level._itemCounts[target]=Math.trunc(result)
+      const output=+r[478]||1
+      if((!target&&output!==3)||output>3)return
+      const mod=Number(r[479]??1)
+      const pair=hasA&&hasB?math(a,+r[481]||1,b):hasA?a:b
+      const v=first(hasA||hasB?math(pair,+r[482]||3,mod):mod)
+      const result=last(math(get(level,state,output,target),+r[480],v))
+      if(output===2){
+        const clock=timer(state,target),before=clock.value
+        clock.value=Math.max(-9999999,Math.min(9999999,result))
+        checkTimeEvents(level,state,target,before,clock.value)
+      }else {
+        const whole=Math.max(-2147483648,Math.min(2147483647,Math.trunc(result)))
+        if(output===3){state.points=whole;return}
+        level._itemCounts[target]=whole
         level._checkCountTriggers(target,level._scene._colorManager)
       }
     }
@@ -135,6 +211,7 @@ export function ease(step,t) {
   return step.easing && typeof Easing!=='undefined'? Easing.sample(step.easing,step.rate,t) : t
 }
 export function stepLogic(level,state,dt,force) {
+  if((state.timers||state.timeEvents)&&!level._wdTimerControl)level._wdTimerControl=controlTimers
   if(state.scales) {
     const changed=new Set()
     for(const k in state.scales){
@@ -154,21 +231,15 @@ export function stepLogic(level,state,dt,force) {
   state.elapsed=(state.elapsed||0)+dt
   for(const key in state.timers){
     const clock=state.timers[key]
-    if(clock.paused)continue
+    if(clock.paused||clock.blocked||!clock.rate)continue
     const prev=clock.value
-    const crossed=value=>clock.rate>=0?prev<=value && clock.value>=value:prev>=value && clock.value<=value
-    clock.value+=dt*clock.rate
+    const crossed=value=>clock.rate>0?prev<value && clock.value>=value:prev>value && clock.value<=value
+    clock.value+=dt*clock.rate/(clock.ignoreWarp&&level._timeWarp>0?level._timeWarp:1)
     if(clock.end!=null&&crossed(clock.end)){
       clock.value=clock.end
       clock.paused=true
-      fire(level,clock.target)
+      fire(level,clock.target,clock.inheritedRemap)
     }
-    for(const uid in state.timeEvents){
-      const event=state.timeEvents[uid]
-      if(event.key===+key && crossed(event.time)){
-        delete state.timeEvents[uid]
-        fire(level,event.target)
-      }
-    }
+    checkTimeEvents(level,state,+key,prev,clock.value)
   }
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runAudio, stepAudio, resetAudio } from '../assets/scripts/platform/trigger-audio.mjs'
+import { EventEmitter } from 'node:events'
 
 function setup() {
   const tracks = []
@@ -19,6 +20,34 @@ function setup() {
   return { level, scene, state, tracks, run: (effectId, raw) => runAudio(level, { effectId, raw }, state),
     step: dt => stepAudio(level, state, dt) }
 }
+
+test('Looping particle slots follow the player between stacked Tower rooms', t => {
+  const {level, scene, state} = setup()
+  t.after(() => { delete globalThis.window; delete globalThis.b })
+  globalThis.window = {}
+  globalThis.b = y => 460 - y
+  scene.scale = { width: 960, height: 540 }
+  scene._cameraX = scene._cameraY = scene._playerWorldX = 0
+  level.topContainer = { add() {} }
+  scene.textures = { get:() => ({ has:() => false }), getFrame:() => ({width:20}) }
+  scene.add = { particles: (x,y) => Object.assign(new EventEmitter(), {
+    x, y, setActive() {}, destroy() { this.emit('destroy') },
+  }) }
+  for (let i=0; i<24; i++) runAudio(level, {
+    effectId:2065, uid:i, x:i*30, y:i===23 ? 300 : 1800, raw: {145:'10a-1a2.5a0.3a3'},
+  }, state)
+  const live = level._wdAudio
+  live.checkPause()
+  assert.deepEqual([...live.looping.keys()].map(def => def.uid),[23])
+  scene._cameraY = 1600
+  live.checkPause()
+  assert.equal(live.emitters.size,16)
+  scene._cameraY = 0
+  live.checkPause()
+  assert.deepEqual([...live.looping.keys()].map(def => def.uid),[23])
+  resetAudio(level)
+  assert.equal(live.emitters.size,0)
+})
 
 test('Song preparation, millisecond loop points, channel editing and cleanup', () => {
   const { level, scene, state, tracks, run, step } = setup()

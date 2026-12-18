@@ -249,6 +249,7 @@ class UIScene extends Phaser.Scene {
             customSongID: lvl.customSongID || null,
             officialSong: lvl.officialSong || 0,
             songName: lvl.songName || "Unknown",
+            songAuthor: lvl.songAuthor,
             difficulty: lvl.difficulty || 0,
             downloads: lvl.downloads || 0,
             likes: lvl.likes || 0,
@@ -515,9 +516,31 @@ class UIScene extends Phaser.Scene {
 
       const refreshBtn = this.add.image(sideBtnX, sideBtnY0 + sideBtnGap * 2, "GJ_GameSheet03", "GJ_updateBtn_001.png")
         .setScrollFactor(0).setDepth(504).setScale(sideBtnScale).setInteractive();
-      this._makeBouncyButton(refreshBtn, sideBtnScale, () => {
-        const backTarget = this._playMenuBackTarget;
-        this._closePlayMenu(true, () => this._openPlayMenu(backTarget));
+      this._makeBouncyButton(refreshBtn, sideBtnScale, async () => {
+        if (playBtnLoading) return;
+        refreshBtn.disableInteractive().setTint(0x777777);
+        try {
+          const id = String(lvl.id).replace(/^online_/, "");
+          const {level,source,saved} = await WD.onlineAPI.get(id, {refresh:true});
+          if (overlay !== this._playOverlay || playBtnLoading) return;
+          const row = level.fields;
+          const song = +level.songId > 0 ? level.songId : null;
+          window._selectedLevelData = {
+            ...lvl, name:level.name, author:level.creator || lvl.author,
+            accountId:level.accountId || lvl.accountId, stars:level.stars, likes:level.likes,
+            downloads:level.downloads, length:level.length, featured:level.featured, epic:+row[42] || 0,
+            coins:+row[37] || 0, coinsVerified:row[38] === "1", version:+row[5] || lvl.version,
+            officialSong:+row[12] || 0, customSongID:song, songAuthor:level.songAuthor,
+            songName:song ? (level.songName || "Song #" + song) : window.allLevels?.[+row[12]]?.[1],
+            source, saved,
+          };
+          const backTarget = this._playMenuBackTarget;
+          this._closePlayMenu(true, () => this._openPlayMenu(backTarget));
+        } catch (error) {
+          if (overlay === this._playOverlay) this._showServerErrorPopup(error.message);
+        } finally {
+          if (refreshBtn.scene) refreshBtn.clearTint().setInteractive();
+        }
       });
 
       const infoBtn2 = this.add.image(sideBtnX, sideBtnY0 + sideBtnGap * 3, "GJ_GameSheet03", "GJ_infoBtn_001.png")
@@ -557,7 +580,7 @@ class UIScene extends Phaser.Scene {
         .setScrollFactor(0).setDepth(504).setOrigin(0, 0.5)
       this._fitBitmapText(songNameText, songBoxW - 100);
       this._playOverlayObjects.push(songNameText);
-      let songAuthor = "Unknown";
+      let songAuthor = lvl.songAuthor || "Unknown";
 
       const songAuthorText = this.add.bitmapText(centerX - songBoxW / 2 + 20, songBoxY - 15, "goldFont", "By: " + songAuthor, 36)
         .setScrollFactor(0).setDepth(504).setOrigin(0, 0.5)
@@ -619,7 +642,7 @@ class UIScene extends Phaser.Scene {
         });
       }
 
-      if (lvl.customSongID) {
+      if (lvl.customSongID && !lvl.songAuthor) {
         const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
         if (!PROXY_BASE) {
           console.warn("Play menu song author: window._gdProxyUrl is not configured");
@@ -631,7 +654,7 @@ class UIScene extends Phaser.Scene {
           })
             .then(res => (res.ok ? res.text() : "-1"))
             .then(ngText => {
-              if (!ngText || ngText === "-1") return;
+              if (!ngText || ngText === "-1" || !songNameText.scene) return;
               const ngParts = ngText.split("~|~");
               const ngMap = {};
               for (let i = 0; i + 1 < ngParts.length; i += 2) ngMap[ngParts[i]] = ngParts[i + 1];
@@ -672,202 +695,81 @@ class UIScene extends Phaser.Scene {
       });
     };
     this._playSelectedOnlineLevel = async (lvl, hooks = {}) => {
-      if (!lvl || !lvl.id) return false;
-
-      let _cachedLevelString = null;
-      let _cachedOfficialSong = lvl.officialSong || 0;
-      let _cachedCustomSongID = lvl.customSongID || "";
-      let _cachedSongOffset = lvl.songOffset || 0;
+      if (!lvl?.id) return false;
+      const overlay = this._playOverlay;
+      const levelID = String(lvl.id).replace(/^online_/, "");
+      const current = () => overlay && overlay === this._playOverlay && overlay.scene;
       try {
-        const _savedList = JSON.parse(window.WDStore.getItem("gd_saved_online_levels") || "[]");
-        const _numId = String(lvl.id).replace(/^online_/, "");
-        const _cached = _savedList.find(sl => String(sl.id).replace(/^online_/, "") === _numId);
-        if (_cached && _cached.levelString) {
-          _cachedLevelString = _cached.levelString;
-          _cachedCustomSongID = _cached.customSongID || _cachedCustomSongID;
-          _cachedOfficialSong = _cached.officialSong || _cachedOfficialSong;
-          _cachedSongOffset = _cached.songOffset || _cachedSongOffset;
-        }
-      } catch(_e) {}
-      if (!_cachedLevelString) {
-        try {
-          const _stored = await window.LevelDB.load(lvl.id);
-          if (_stored && _stored.levelString) {
-            _cachedLevelString = _stored.levelString;
-            _cachedCustomSongID = _stored.customSongID || _cachedCustomSongID;
-            _cachedOfficialSong = _stored.officialSong || _cachedOfficialSong;
-            _cachedSongOffset = _stored.songOffset || _cachedSongOffset;
-          }
-        } catch(_e) {}
-      }
-
-      const _earlySongID = String(_cachedCustomSongID || "").trim();
-      const _songChecked = !!_earlySongID && _earlySongID !== "0";
-      if (_songChecked && !(await window.SongDB.isDownloaded(_earlySongID)) && !(await this._askPlayWithoutSong())) return false;
-      hooks.start?.();
-
-      if (_cachedLevelString) {
-        const isCustomSong = !!_cachedCustomSongID && _cachedCustomSongID !== "0";
-        const customSongID = _cachedCustomSongID;
-        const officialSong = _cachedOfficialSong;
-        const offset = _cachedSongOffset;
-
-        window._onlineLevelId = "online_" + String(lvl.id).replace(/^online_/, "");
-        window._onlineLevelString = _cachedLevelString;
-        window._onlineLevelName = lvl.name || "Online Level";
-        window._onlineSongOffset = offset;
-        window._onlineSongBuffer = null;
-        window._onlineSongKey = null;
-
-        let songKey = (window.allLevels && window.allLevels[officialSong]) ? window.allLevels[officialSong][0] : `ng_song_${customSongID}`;
-        let songArtist = "Unknown";
-
-        if (isCustomSong) {
-          songKey = `ng_song_${customSongID}`;
-          try {
-            const audioCtx = this.game.sound.context;
-            if (audioCtx.state === "suspended") await audioCtx.resume();
-            const arrayBuf = await window.SongDB.load(customSongID);
-            if (arrayBuf) {
-              const decoded = await audioCtx.decodeAudioData(arrayBuf);
-              window._onlineSongBuffer = decoded;
-              window._onlineSongKey = songKey;
-            }
-          } catch(_e) {}
-        } else if (window.allLevels && window.allLevels[officialSong]) {
-          songArtist = window.allLevels[officialSong][3] || "Unknown";
-          songKey = window.allLevels[officialSong][0];
-        }
-
-        window.currentlevel = [songKey, window._onlineLevelName, window._onlineLevelId, ["Online", songArtist]];
-        this.game.registry.set("autoStartGame", true);
-        window._onlineReturnToPlayMenu = { lvl, backTarget: this._playMenuBackTarget };
-        this._closePlayMenu(false, () => this.scene.restart());
-        return true;
-      }
-
-      const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
-      try {
+        // A search result is metadata. Only ask about music and switch scenes
+        // after the API has found a playable file for this exact level.
         hooks.loading?.(true);
-        const res = await WD.levelFetch("/downloadGJLevel22.php", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: `levelID=${lvl.id}&secret=Wmfd2893gb7`
-        });
-        if (!res.ok) throw new Error(`Proxy returned ${res.status}`);
-        let rawResponse;
-        if (res.body && hooks.progress) {
-          const total = Number(res.headers.get("X-Body-Length")) || 0;
-          const reader = res.body.getReader();
-          const chunks = [];
-          let received = 0;
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(value);
-            received += value.length;
-            hooks.progress(total ? received / total : 1 - Math.exp(-received / 200000));
-          }
-          const all = new Uint8Array(received);
-          let at = 0;
-          for (const c of chunks) { all.set(c, at); at += c.length; }
-          rawResponse = new TextDecoder().decode(all);
-          hooks.progress(1);
-        } else {
-          rawResponse = await res.text();
-        }
-        if (!rawResponse || rawResponse === "-1" || !rawResponse.includes(":")) return false;
-
-        const lvlParts = rawResponse.split("#")[0].split(":");
-        const m = {};
-        for (let i = 0; i + 1 < lvlParts.length; i += 2) m[lvlParts[i]] = lvlParts[i + 1];
-
-        const levelString = m["4"] || null;
-        const officialSong = parseInt(m["12"]) || 0;
-        const customSongID = (m["35"] || "").trim();
+        const result = await WD.onlineAPI.download(levelID, { preferSaved: true });
+        if (!current()) return false;
+        hooks.progress?.(1);
+        const {4: _payload, ...fields} = result.level.fields;
+        const levelString = result.data;
+        const officialSong = parseInt(fields[12] ?? lvl.officialSong, 10) || 0;
+        const customSongID = String(fields[35] ?? lvl.customSongID ?? "").trim();
         const isCustomSong = !!customSongID && customSongID !== "0";
-        const offset = 0; // The audio engine reads kA13 from the loaded level.
-
-        if (levelString) {
+        const offset = result.songOffset || 0; // Audio reads kA13 from the loaded level.
+        if (result.source !== "profile") {
           try {
-            await window.LevelDB.save(lvl.id, { levelString, officialSong, customSongID, songOffset: offset });
-          } catch(_e) {}
-        }
-        if (isCustomSong && !_songChecked && !(await window.SongDB.isDownloaded(customSongID))) {
-          hooks.loading?.(false);
-          if (!(await this._askPlayWithoutSong())) return false;
-        }
-
-        window._onlineLevelId = "online_" + lvl.id;
-        window._onlineLevelString = levelString;
-        window._onlineLevelName = lvl.name || "Online Level";
-        window._onlineSongOffset = offset;
-        window._onlineSongBuffer = null;
-        window._onlineSongKey = null;
-
-        let songKey = (window.allLevels && window.allLevels[officialSong]) ? window.allLevels[officialSong][0] : `ng_song_${customSongID}`;
-        let songArtist = "Unknown";
-        let songTitle = null;
-
-        if (isCustomSong) {
-          songKey = `ng_song_${customSongID}`;
-          try {
-            const audioCtx = this.game.sound.context;
-            if (audioCtx.state === "suspended") await audioCtx.resume();
-            const ngRes = await window.fetchGdApi("/getGJSongInfo.php", {
-              method: "POST",
-              headers: { "Content-Type": "application/x-www-form-urlencoded" },
-              body: `songID=${customSongID}&secret=Wmfd2893gb7`
+            await window.LevelDB.save(levelID, {
+              levelString, officialSong, customSongID, songOffset:offset,
+              fields, savedAt:Date.now(),
             });
-            const ngText = ngRes.ok ? await ngRes.text() : "-1";
-            let ngMap = {};
-            if (ngText && ngText !== "-1") {
-              const ngParts = ngText.split("~|~");
-              for (let i = 0; i + 1 < ngParts.length; i += 2) ngMap[ngParts[i]] = ngParts[i + 1];
-              songArtist = (ngMap["4"] || "Unknown").replace(/:$/, "").trim();
-              songTitle = (ngMap["2"] || "").trim() || null;
-            }
-            const arrayBuf = await window.SongDB.load(customSongID);
-            if (arrayBuf) {
-              const decoded = await audioCtx.decodeAudioData(arrayBuf);
-              window._onlineSongBuffer = decoded;
-              window._onlineSongKey = songKey;
+          } catch { /* Play from memory when local storage is unavailable. */ }
+        }
+
+        const official = window.allLevels?.[officialSong];
+        const songKey = isCustomSong ? "ng_song_" + customSongID : official?.[0];
+        const songArtist = (isCustomSong ? lvl.songAuthor : official?.[3]) || "Unknown";
+        let buffer = null;
+        if (isCustomSong) {
+          // A missing song-info response must not suppress a downloaded track.
+          try {
+            const bytes = await window.SongDB.load(customSongID);
+            if (bytes) {
+              const audioCtx = this.game.sound.context;
+              if (audioCtx.state === "suspended") await audioCtx.resume();
+              buffer = await audioCtx.decodeAudioData(bytes);
             }
           } catch (err) {
-            console.warn("Failed to load custom song for online level", err);
+            console.warn("Could not decode downloaded song", err);
           }
-        } else if (window.allLevels && window.allLevels[officialSong]) {
-          songArtist = window.allLevels[officialSong][3] || "Unknown";
+          if (!current()) return false;
+          if (!buffer) {
+            hooks.loading?.(false);
+            if (!(await this._askPlayWithoutSong())) return false;
+          }
         }
+
+        if (!current()) return false;
+        hooks.start?.();
+        window._onlineLevelId = "online_" + levelID;
+        window._onlineLevelString = levelString;
+        window._onlineLevelName = lvl.name || result.level.name;
+        window._onlineSongOffset = offset;
+        window._onlineSongBuffer = buffer;
+        window._onlineSongKey = buffer ? songKey : null;
         window.currentlevel = [songKey, window._onlineLevelName, window._onlineLevelId, ["Online", songArtist]];
         this.game.registry.set("autoStartGame", true);
         window._onlineReturnToPlayMenu = { lvl, backTarget: this._playMenuBackTarget };
         this._closePlayMenu(false, () => this.scene.restart());
         return true;
       } catch (err) {
-        console.warn("Failed to start online level", err);
-        this._showServerErrorPopup(err.message);
+        if (current()) this._showServerErrorPopup(err.message);
         return false;
       }
     };
     this._duplicateOnlineLevelToEditor = async (lvl) => {
-      if (!lvl || !lvl.id) return;
+      if (!lvl?.id) return;
+      const overlay = this._playOverlay;
       try {
-        const res = await WD.levelFetch("/downloadGJLevel22.php", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: `levelID=${lvl.id}&secret=Wmfd2893gb7`
-        });
-        if (!res.ok) throw new Error(`Proxy returned ${res.status}`);
-        const rawResponse = await res.text();
-        if (!rawResponse || rawResponse === "-1" || !rawResponse.includes(":")) return;
-
-        const lvlParts = rawResponse.split("#")[0].split(":");
-        const m = {};
-        for (let i = 0; i + 1 < lvlParts.length; i += 2) m[lvlParts[i]] = lvlParts[i + 1];
-
-        const levelString = m["4"] || "";
-        if (!levelString) { console.warn("Duplicate level: no level data in response"); return; }
+        const id = String(lvl.id).replace(/^online_/, "");
+        const { level, data:levelString } = await WD.onlineAPI.download(id, { preferSaved:true });
+        if (!overlay || overlay !== this._playOverlay || !overlay.scene) return;
+        const m = level.fields;
 
         const officialSong = parseInt(m["12"]) || 0;
         const customSongID = (m["35"] || "").trim();
@@ -1579,7 +1481,7 @@ class UIScene extends Phaser.Scene {
 
       const innerBtn3 = this.add.image(innerBtnX + 231, innerBtnY, "GJ_GameSheet03", "GJ_longBtn07_001.png")
         .setScrollFactor(0).setDepth(105).setOrigin(0.5, 0.5).setInteractive();
-      this._makeBouncyButton(innerBtn3, 1, () => { inputText = ""; _updateInputDisplay(); });
+      this._makeBouncyButton(innerBtn3, 1, () => { editor.value = inputText = ""; _updateInputDisplay(); });
 
       const allowedChars = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
       const inputMaxLen = 20;
@@ -1638,16 +1540,38 @@ class UIScene extends Phaser.Scene {
         inputCursor.setVisible(false);
       };
 
-      const _focusInput = () => {
+      // Keep Phaser's bitmap text while letting the browser provide real text
+      // entry, clipboard actions, IME and a software keyboard on touch devices.
+      const editor = document.createElement("input");
+      editor.type = "text";
+      editor.enterKeyHint = "search";
+      editor.setAttribute("aria-label", "Level name or ID");
+      editor.autocomplete = "off";
+      editor.autocapitalize = "none";
+      editor.spellcheck = false;
+      editor.style.cssText = "position:fixed;left:1px;top:1px;width:2px;height:2px;opacity:0;font-size:16px;pointer-events:none";
+      document.body.append(editor);
+      const accept = () => {
+        inputText = editor.value.split("").filter(c => allowedChars.includes(c)).join("").slice(0,inputMaxLen);
+        if (inputText !== editor.value) editor.value = inputText;
+        _updateInputDisplay();
+      };
+      editor.oninput = e => { if (!e.isComposing) accept(); };
+      editor.oncompositionend = accept;
+      editor.onfocus = () => {
         inputFocused = true;
         _startCursorBlink();
       };
-
-      const _blurInput = () => {
+      editor.onblur = () => {
         inputFocused = false;
         _stopCursorBlink();
         _updateInputDisplay();
       };
+      const _focusInput = () => {
+        editor.value = inputText;
+        editor.focus({preventScroll:true});
+      };
+      const _blurInput = () => editor.blur();
       const inputHitZone = this.add.zone(
         innerPanelX + innerPanelW / 2, innerPanelY + innerPanelH / 2,
         innerPanelW, innerPanelH
@@ -1655,61 +1579,23 @@ class UIScene extends Phaser.Scene {
       inputHitZone.on("pointerdown", () => _focusInput());
 
       blocker.on("pointerdown", () => { if (inputFocused) _blurInput(); });
-      const _onKeyDown = (event) => {
-        if (!inputFocused) return;
-        event.stopPropagation();
-        if (event.key === "Backspace") {
-          if (inputText.length > 0) {
-            inputText = inputText.slice(0, -1);
-            _updateInputDisplay();
-          }
-        } else if (event.key === "Enter") {
-          _doSearch();
-          } else if (event.ctrlKey || event.metaKey) {
-          if (event.key === "c" || event.key === "C") {
-            event.preventDefault();
-            navigator.clipboard.writeText(inputText);
-          } else if (event.key === "v" || event.key === "V") {
-            event.preventDefault();
-            navigator.clipboard.readText().then(pastedText => {
-              const filtered = pastedText.split('').filter(c => allowedChars.includes(c)).join('');
-              if (filtered.length > 0) {
-                const availableSpace = inputMaxLen - inputText.length;
-                inputText += filtered.slice(0, availableSpace);
-                _updateInputDisplay();
-              }
-            }).catch(() => {});
-          } else if (event.key === "a" || event.key === "A") {
-            event.preventDefault();
-          }
-        } else if (event.key.length === 1 && allowedChars.includes(event.key) && !event.ctrlKey) {
-          if (inputText.length < inputMaxLen) {
-            inputText += event.key;
-            _updateInputDisplay();
-          }
-        }
+      const _onEnterKeydown = (event) => {
+        if (event.isComposing || event.repeat || event.key !== "Enter" || WD.isOpen()) return;
+        if (event.target !== editor && event.target !== document.body && event.target !== this.game.canvas) return;
+        event.preventDefault();
+        if (inputFocused) accept();
+        _blurInput();
+        _doSearch();
       };
-      window.addEventListener("keydown", _onKeyDown);
-
+      window.addEventListener("keydown", _onEnterKeydown);
       const htmlInput = {
         remove: () => {
-          window.removeEventListener("keydown", _onKeyDown);
           window.removeEventListener("keydown", _onEnterKeydown);
-          window.removeEventListener("keyup", _onKeyUpStop);
-          window.removeEventListener("keypress", _onKeyPressStop);
           _blurInput();
+          editor.remove();
         },
         get value() { return inputText; },
       };
-      const _onEnterKeydown = (e) => {
-        if (e.key === "Enter") _doSearch();
-        e.stopPropagation();
-      };
-      const _onKeyUpStop = (e) => e.stopPropagation();
-      const _onKeyPressStop = (e) => e.stopPropagation();
-      window.addEventListener("keydown", _onEnterKeydown);
-      window.addEventListener("keyup", _onKeyUpStop);
-      window.addEventListener("keypress", _onKeyPressStop);
       const _repositionInput = () => {};
       const qsLabelY = sh * 0.195;
       const qsPanelY = qsLabelY + 25;
@@ -1975,20 +1861,16 @@ class UIScene extends Phaser.Scene {
       };
       const _doSearch = async () => {
         if (_loading) return;
+        _blurInput();
         const rawInput = htmlInput.value.trim();
         if (rawInput && /^\d+$/.test(rawInput)) {
-          const levelId = rawInput;
+          const levelId = rawInput.replace(/^0+(?=\d)/, "");
           _loading = true;
           try {
             await _doSearchInner(levelId);
           } catch (err) {
-            // Public metadata can be available even without a downloadable copy.
-            if (!htmlInput.isConnected) return;
-            htmlInput.remove();
-            window.removeEventListener("resize", _repositionInput);
-            this._searchHtmlInput = null;
-            this._searchInputResizeFn = null;
-            this._openOnlineLevelsScene({type:0, str:levelId}, () => this._closeSearchMenu(true));
+            // Only report the error if the user stayed in this search.
+            if (this._searchHtmlInput === htmlInput) this._showServerErrorPopup(err.message);
           } finally {
             _loading = false;
           }
@@ -2010,24 +1892,11 @@ class UIScene extends Phaser.Scene {
         this._openOnlineLevelsScene(searchParams, () => this._closeSearchMenu(true));
       };
       const _doSearchInner = async (levelId) => {
-        const formBody = `levelID=${levelId}&secret=Wmfd2893gb7`;
-        const res = await WD.levelFetch("/downloadGJLevel22.php", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: formBody
-        });
-        if (!res.ok) throw new Error(`Proxy returned ${res.status}`);
-        const rawResponse = await res.text();
-        if (!rawResponse || rawResponse === "-1" || !rawResponse.includes(":")) {
-          return;
-        }
-
-        const responseSegments = rawResponse.split("#");
-        const lvlParts = responseSegments[0].split(":");
-        const lvlMap = {};
-        for (let i = 0; i + 1 < lvlParts.length; i += 2) {
-          lvlMap[lvlParts[i]] = lvlParts[i + 1];
-        }
+        // Metadata lookup and downloading the playable data are separate.
+        // Avoid fetching the entire file twice when opening a level by ID.
+        const { level, source, saved } = await WD.onlineAPI.get(levelId);
+        if (this._searchHtmlInput !== htmlInput || !this._searchOverlay) return;
+        const lvlMap = level.fields;
 
         const levelData = {
 
@@ -2038,7 +1907,10 @@ class UIScene extends Phaser.Scene {
           version: parseInt(lvlMap["5"]) || 1,
 
           playerID: lvlMap["6"] || null,
-          accountID: null,
+          accountID: level.accountId,
+          source, saved,
+          coins: +lvlMap["37"] || 0,
+          coinsVerified: lvlMap["38"] === "1",
 
           officialSong: lvlMap["12"] || "0",
           customSongID: (lvlMap["35"] || "").trim(),
@@ -2077,25 +1949,18 @@ class UIScene extends Phaser.Scene {
           chk: lvlMap["chk"] || null,
           rs: lvlMap["rs"] || null
         };
-        console.groupCollapsed("level data");
-        const { string, ...tableFriendlyData } = levelData;
-        console.table(tableFriendlyData);
-        console.groupEnd();
 
-        let authorName = "Unknown";
-        let songNameForCell = levelData.isCustomSong
-          ? ("Song #" + levelData.customSongID)
+        const authorName = level.creator || "Unknown";
+        levelData.accountId = level.accountId;
+        const songNameForCell = levelData.isCustomSong
+          ? (level.songName || "Song #" + levelData.customSongID)
           : (window.allLevels && window.allLevels[levelData.officialSong] ? window.allLevels[levelData.officialSong][1] : "Unknown");
-        try {
-          const match=(await WD.request(false,{type:0,str:levelData.id,page:0})).levels.find(x=>x[1]===levelData.id);
-          if(match?.creator)authorName=match.creator;
-          if(match?.accountId)levelData.accountId=match.accountId;
-        } catch (_e) {}
 
         const cellData = {
           ...levelData,
           name: levelData.title,
           author: authorName,
+          songAuthor: level.songAuthor,
           songName: songNameForCell
         };
 
@@ -2108,7 +1973,6 @@ class UIScene extends Phaser.Scene {
       this._searchOverlayObjects.push(overlay, blocker, backBtn);
       if (window.levelID && !window.alreadydownloaded) { // if there's an ID parameter, load it directly
         window.alreadydownloaded = true;
-        htmlInput.remove();
         const loadingBg = this.add.graphics().setScrollFactor(0).setDepth(1000);
         loadingBg.fillStyle(0x000000, 1);
         loadingBg.fillRect(0, 0, sw, sh);
@@ -2116,6 +1980,7 @@ class UIScene extends Phaser.Scene {
           .setScrollFactor(0).setDepth(1001).setOrigin(0.5);
         this._searchOverlayObjects.push(loadingBg, loadingText);
         _doSearchInner(window.levelID).catch(error => {
+          if (this._searchHtmlInput !== htmlInput) return;
           loadingBg.setVisible(false);
           loadingText.setVisible(false);
           this._showServerErrorPopup(error.message);
@@ -6178,6 +6043,15 @@ class UIScene extends Phaser.Scene {
     this._newsPopup.add(titleText);
     this._newsPages = [
       {
+        date: "Platformer update",
+        title: "Platformer is new and in testing!",
+        notes: [
+          "Try the four floors of The Tower. Some objects, triggers and effects may still behave differently while we test them.",
+          "Move with A and D or the arrow keys. Jump with W, Up or Space. On a touchscreen, use the arrows to move and tap to jump.",
+          "In The Sewers, move to the middle of the ladder and hold Jump to climb.",
+        ],
+      },
+      {
         date: "December 10th, 2026",
         title: "Teeny tiny changes... - V2.11",
         notes: [
@@ -10222,8 +10096,7 @@ class UIScene extends Phaser.Scene {
       objects.push(pageBtnGroup);
       this._makeBouncyButton(pageBtnGroup, 1, () => {
         if (!_loading) {
-          const pageCount = isFeatured ? 10 : _knownMaxPages;
-          const nextPage = (currentPage + 1) % Math.max(1, pageCount);
+          const nextPage = (currentPage + 1) % _knownMaxPages;
           _setPage(nextPage);
         }
       }, () => true);
@@ -10261,7 +10134,6 @@ class UIScene extends Phaser.Scene {
     const visibleRows = new Map();
     let _loading = false;
     let scrollOffsetY = 0;
-    // wip
     let _lastLevelStrs = null;
     let _lastLevelData = [];
     const _panelBoundaryTop = listTop + 12;
@@ -10537,19 +10409,22 @@ class UIScene extends Phaser.Scene {
           if (p[2]) accountMap[p[0]] = p[2];
           if (p.length >= 2) playerMap[p[0]] = p[1];
         }
-        const songMap = {};
+        const songMap = {}, songAuthors = {};
         for (const ss of songStrs) {
           const sp = ss.split("~|~"), sm = {};
           for (let i = 0; i + 1 < sp.length; i += 2) sm[sp[i]] = sp[i + 1];
-          if (sm["1"]) songMap[sm["1"]] = sm["2"] || "";
+          if (sm["1"]) {
+            songMap[sm["1"]] = sm["2"] || "";
+            songAuthors[sm["1"]] = sm["4"];
+          }
         }
         // The server can report three results for a five-level gauntlet.
-        const total = params.type === 10 ? levelStrs.length : parseInt(pageInfo[0]) || 0;
+        const total = params.type === 10 ? levelStrs.length : meta.available ?? (parseInt(pageInfo[0]) || levelStrs.length);
         const offset = parseInt(pageInfo[1]) || 0;
         const count = parseInt(pageInfo[2]) || 10;
         const start = offset + 1;
         const end = Math.min(total,offset + levelStrs.length);
-        pageLbl.setText((meta.saved ? "Saved • " : "") + `${start} to ${end} of ${total}`);
+        pageLbl.setText((meta.saved ? "Saved • " : meta.source === "gdbrowser" ? "GDBrowser • " : "") + `${start} to ${end} of ${total}`);
         const maxPages = Math.ceil(total / count);
         _knownMaxPages = Math.max(1, maxPages);
         const hasNextPage = (page + 1) < maxPages;
@@ -10605,6 +10480,7 @@ class UIScene extends Phaser.Scene {
             coins: parseInt(m["37"]) || 0,
             coinsVerified: m["38"] === "1",
             customSongID: (m["35"] && m["35"] !== "0") ? m["35"] : null,
+            songAuthor: songAuthors[m["35"]],
             songName: +m["35"]>0
               ? (songMap[m["35"]] || ("Song #" + m["35"]))
               : (window.allLevels?.[+m["12"]]?.[1] || "Track "+(m["12"]||"0")),
@@ -11276,7 +11152,7 @@ class UIScene extends Phaser.Scene {
     const sw = screenWidth;
     const sh = screenHeight;
     const shell = this._openListScene(
-      "Online Levels",
+      levelData.saved ? "Saved Result" : levelData.source === "gdbrowser" ? "GDBrowser" : "Online Levels",
       180,
       () => { this._searchResultOverlay = null; this._openSearchMenu(); },
       onCovered
@@ -11431,7 +11307,7 @@ class UIScene extends Phaser.Scene {
     const _rowBtnLabelSize = _hasViewedLevel ? 40 : 30;
     const btn9 = this.add.nineslice(btnX, rowCenterY, _rowBtnFrame, null, 140, 60, 20, 20, 20, 20)
       .setScrollFactor(0).setDepth(206).setOrigin(0.5).setInteractive();
-    btn9.setMask(_panelMask);
+    btn9.setMask(_panelMask).setName("wd-result-"+levelData.id);
     const btnLbl = this.add.bitmapText(btnX - 2, rowCenterY - 4, "bigFont", _rowBtnLabel, _rowBtnLabelSize)
       .setScrollFactor(0).setDepth(207).setOrigin(0.5);
     btnLbl.setMask(_panelMask);

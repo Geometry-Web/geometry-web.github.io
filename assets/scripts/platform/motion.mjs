@@ -36,6 +36,7 @@ export function runMotion(level, trigger, state) {
   const motion = state.motion ??= {}
   if (id === 1917) {
     motion.reversed = !motion.reversed
+    level._wdPushEvent?.(75, scene._state)
     return
   }
   const first = +raw[138] || !+raw[200], second = +raw[200] || !+raw[138]

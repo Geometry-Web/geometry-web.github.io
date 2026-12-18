@@ -1322,11 +1322,26 @@ window.LevelObject = class LevelObject {
   }
 
   _makeTriggerBase(levelObj, linkedObjectId) {
-    return {
+    const touchTriggered = Number(levelObj._raw?.[11]) === 1;
+    const base = {
       uid: linkedObjectId,
+      touchTriggered,
+      y: levelObj.y * 2,
+      controlId: Number(levelObj._raw?.[534]) || 0,
       spawnTriggered: this._isTriggerSpawnTriggered(levelObj),
       groups: this._getLevelObjectGroupIds(levelObj)
     };
+    if (touchTriggered) {
+      const scale = gdObjectScale(levelObj);
+      const angle = (Number(levelObj.rot) || 0) * Math.PI / 180;
+      base.multiTouch = Number(levelObj._raw?.[87]) === 1;
+      base.halfX = 30 * Math.abs(scale.x);
+      base.halfY = 30 * Math.abs(scale.y);
+      base.cos = Math.cos(angle);
+      base.sin = Math.sin(angle);
+      base._eeGroups = base.groups;
+    }
+    return base;
   }
 
   resetTimeWarpTriggers() {
@@ -1337,6 +1352,7 @@ window.LevelObject = class LevelObject {
     this._wdZoomed=false;
     this._timeWarpTriggerIdx = 0;
     this._timeWarpTouchActivated = new Set();
+    this._multiContacts = new Map();
     this._dashTouchIndex = null;
     this._timeWarpTriggers.sort((a, b) => a.x - b.x);
   }
@@ -1375,17 +1391,7 @@ window.LevelObject = class LevelObject {
       if (!trig.spawnTriggered && !trig.touchTriggered) this._executeTimeWarpTrigger(trig);
     }
     if (playerY === null) return;
-    const half = 30 + (this._scene?._state?.isMini ? 18 : 30);
-    const half2 = 30 + (this._scene?._state2?.isMini ? 18 : 30);
-    for (const trig of this._nearTrigs(this._timeWarpTriggers, playerX, Math.max(half, half2))) {
-      if (!trig.touchTriggered || trig.spawnTriggered || this._timeWarpTouchActivated.has(trig.uid) ||
-          !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) continue;
-      if ((Math.abs(trig.x - playerX) <= half && Math.abs(trig.y - playerY) <= half) ||
-          (secondaryY !== null && Math.abs(trig.x - playerX) <= half2 && Math.abs(trig.y - secondaryY) <= half2)) {
-        this._timeWarpTouchActivated.add(trig.uid);
-        this._executeTimeWarpTrigger(trig);
-      }
-    }
+    this._scanTouch(this._timeWarpTriggers, playerX, playerY, this._timeWarpTouchActivated, this._executeTimeWarpTrigger, null, secondaryY);
   }
 
   saveTimeWarpState() {
@@ -1410,7 +1416,7 @@ window.LevelObject = class LevelObject {
     const triggers = this._colorTriggers.sort((a, b) => a.x - b.x);
 
     for (let trigger of triggers) {
-      if (trigger.touchTriggered || !this._isTriggerSaveObjectLive(trigger.uid)) continue;
+      if (trigger.touchTriggered || trigger.spawnTriggered || !this._isTriggerSaveObjectLive(trigger.uid)) continue;
       if (trigger.x <= targetX) {
         colorManager.triggerColor(trigger.index, trigger.color, 0, trigger.copy, trigger.opacity);
         this.setChannelBlending(trigger.index, !!trigger.blending);
@@ -3018,6 +3024,7 @@ window.LevelObject = class LevelObject {
         touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
         targetGroup: parseInt(_raw[51] ?? 0, 10),
         spawnOrdered: Number(_raw[441]) === 1,
+        remap: this._parseSpawnRemap(_raw[442]),
         delay: Math.max(0, parseFloat(_raw[63] ?? 0) || 0),
         randomDelay: Math.max(0, parseFloat(_raw[556] ?? _raw["556"] ?? 0) || 0)
       });
@@ -3027,6 +3034,8 @@ window.LevelObject = class LevelObject {
       const _raw = levelObj._raw;
       this._stopTriggers.push({
         ...triggerBase,
+        useControlId: Number(_raw[535]) === 1,
+        action: Number(_raw[580]) || 0,
         x: levelObj.x * 2,
         y: levelObj.y * 2,
         touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
@@ -3067,13 +3076,14 @@ window.LevelObject = class LevelObject {
 
     if (triggerId === 1816) {
       const _raw = levelObj._raw;
-      const blockScale = Number(levelObj.scale) || 1;
+      const scale = gdObjectScale(levelObj);
       this._collisionBlocks.push({
         blockId: parseInt(_raw[80] ?? 0, 10) || 0,
         dynamic: String(_raw[94] ?? "0") === "1",
         x: levelObj.x * 2,
         y: levelObj.y * 2,
-        half: 30 * blockScale,
+        halfX: 30 * Math.abs(scale.x),
+        halfY: 30 * Math.abs(scale.y),
         _eeGroups: triggerBase.groups
       });
     }
@@ -3087,6 +3097,8 @@ window.LevelObject = class LevelObject {
         touchTriggered: String(_raw?.[11] ?? _raw?.["11"] ?? "0") === "1",
         blockA: parseInt(_raw[80] ?? 0, 10) || 0,
         blockB: parseInt(_raw[95] ?? 0, 10) || 0,
+        player1: Number(_raw[138]) === 1,
+        player2: Number(_raw[200]) === 1,
         targetGroup: parseInt(_raw[51] ?? 0, 10),
         activate: String(_raw[56] ?? "0") === "1",
         onExit: String(_raw[93] ?? "0") === "1"
@@ -3929,6 +3941,7 @@ window.LevelObject = class LevelObject {
 
   if (objectDef) {
     const registerCollider = col => {
+      col._wdMaterial = Number(levelObj._raw?.[446]) || 0;
       col._baseX = col.x;
       col._baseY = col.y;
       col._baseRotationDegrees = col.rotationDegrees || 0;
@@ -3976,6 +3989,8 @@ window.LevelObject = class LevelObject {
       const h = objectDef.gridH * a * hitScaleY;
       const collider = new Collider(solidType, worldX, worldY, w, h, levelObj.rot || 0);
       collider.objid = levelObj.id;
+      // Passable and Hide are independent. Invisible walls still collide.
+      if (+levelObj._raw?.[134] === 1) collider.passable = true;
       registerCollider(collider);
       this.objects.push(collider);
       hasCollisionEntry = true;
@@ -4204,6 +4219,7 @@ window.LevelObject = class LevelObject {
       const coinH = (objectDef.gridH || 1) * a * hitScaleY;
       const coinObj = new Collider(coinType, worldX, worldY, coinW, coinH, levelObj.rot || 0);
       coinObj.coinId = levelObj.id;
+      coinObj._collectRaw = levelObj._raw;
       if (objectId === SECRET_COIN_OBJECT_ID) {
         coinObj.secretCoinId = linkedObjectId;
         coinObj.secretCoinSlot = secretCoinSlot;
@@ -4504,27 +4520,97 @@ window.LevelObject = class LevelObject {
     return _0x24b030 || EMPTY_TRIGGER_LIST;
   }
 
+  // Rotate the player's center into the trigger's local axes. The world axes
+  // and the two local axes form the separating axes for this pair of boxes.
+  _insideTouch(t, px, py, mini) {
+    if (py == null) return false;
+    const offset = t._eeGroups?.length && this._getCombinedGroupOffset(t,
+      this._touchOffset || (this._touchOffset = {}));
+    const dx = px - t.x - (offset?.x || 0), dy = py - (t.y || 0) + (offset?.y || 0);
+    const w = t.halfX ?? 30, h = t.halfY ?? 30, r = mini ? 18 : 30;
+    const c = t.cos ?? 1, s = t.sin || 0, ac = Math.abs(c), as = Math.abs(s);
+    if (Math.abs(dx) > w*ac + h*as + r || Math.abs(dy) > w*as + h*ac + r) return false;
+    const projection = r * (ac + as);
+    return Math.abs(dx*c - dy*s) <= w + projection && Math.abs(dx*s + dy*c) <= h + projection;
+  }
+
+  updateTouchContacts(x, y, y2 = null) {
+    // Check even after a teleport out of the indexed cell. A dual pair
+    // shares the contact until both players have left the sensor.
+    if (!this._multiContacts?.size) return;
+    for (const [id, contact] of this._multiContacts) {
+      const {trig, fired} = contact;
+      if (!this._isTriggerToggledOff(trig) &&
+          (this._insideTouch(trig,x,y,this._scene?._state?.isMini) ||
+           this._insideTouch(trig,x,y2,this._scene?._state2?.isMini))) continue;
+      fired.delete(id);
+      this._multiContacts.delete(id);
+    }
+  }
+
+  _scanTouch(list, x, y, fired, run, manager, y2 = null) {
+    if (!list?.length) return;
+    const scene = this._scene;
+    const secondary = scene?._isDual && y === scene._state2?.y && y !== scene._state?.y;
+    const mini = secondary ? scene._state2.isMini : scene?._state?.isMini;
+    for (const trig of this._nearTrigs(list, x, 60)) {
+      if (!trig?.touchTriggered || trig.spawnTriggered) continue;
+      const uid = trig.uid ?? trig;
+      if (fired.has(uid) || this._isTriggerToggledOff(trig) || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      if (!this._insideTouch(trig, x, y, mini) && !this._insideTouch(trig, x, y2, scene?._state2?.isMini)) continue;
+      fired.add(uid);
+      if (trig.multiTouch) (this._multiContacts ||= new Map()).set(uid, {trig, fired});
+      run.call(this, trig, manager);
+    }
+  }
+
+  _applyEnterEffect(trig) {
+    this._activeEnterEffect = this._activeExitEffect = trig.effect;
+  }
+
+  checkTouchEnterEffects(x,y,y2) {
+    this._scanTouch(this._enterEffectTriggers,x,y,this._touchEnterActivated ||= new Set(),this._applyEnterEffect,null,y2);
+  }
+
+  checkTouchRotateTriggers(x,y,y2) {
+    this._scanTouch(this._rotateTriggers,x,y,this._touchRotateActivated ||= new Set(),this._startRotateTriggerTween,null,y2);
+  }
+
+  checkTouchPulseTriggers(x,y,y2) {
+    if (!window.enableLDM) this._scanTouch(this._pulseTriggers,x,y,this._touchPulseActivated ||= new Set(),this._startPulseTrigger,null,y2);
+  }
+
+  checkTouchCollisionTriggers(x,y,y2) {
+    this._scanTouch(this._collisionTriggers,x,y,this._touchCollisionActivated ||= new Set(),this._armCollisionTrigger,null,y2);
+  }
+
   _nearTrigs(list, x, half) {
     if (!list.length || window.isEditor || !Number.isFinite(x) || !Number.isFinite(half) || half < 0) return list;
     const indexes = this._dashTouchIndex || (this._dashTouchIndex = new WeakMap());
     let index = indexes.get(list);
     if (!index || index.length !== list.length) {
-      const entries = [];
-      let sorted = true;
+      const entries = [], moving = [];
+      let padding = 0, sorted = true;
       let prev = -Infinity;
       for (let i = 0; i < list.length; i++) {
         const t = list[i];
         if (!t || !t.touchTriggered || t.spawnTriggered || !Number.isFinite(Number(t.x))) continue;
         const tx = Number(t.x);
+        if (t._eeGroups?.length) {
+          moving.push({t, x:tx, order:i});
+          continue;
+        }
+        padding = Math.max(padding, Math.abs(t.cos ?? 1)*(t.halfX ?? 30) + Math.abs(t.sin || 0)*(t.halfY ?? 30) - 30);
         if (tx < prev) sorted = false;
         prev = tx;
         entries.push({t, x:tx, order:i});
       }
       if (!sorted) entries.sort((a,b) => a.x-b.x || a.order-b.order);
-      index = {length:list.length, entries, sorted, cell:NaN, half:NaN, candidates:[]};
+      index = {length:list.length, entries, moving, padding, sorted, cell:NaN, half:NaN, candidates:[]};
       indexes.set(list,index);
     }
-    if (!index.entries.length) return index.candidates;
+    if (!index.entries.length && !index.moving.length) return index.candidates;
+    half += index.padding;
     const cell = Math.floor(x / 128);
     if (index.cell === cell && index.half === half) return index.candidates;
     const left = cell * 128 - half, right = (cell + 1) * 128 + half;
@@ -4536,10 +4622,10 @@ window.LevelObject = class LevelObject {
     }
     let candidates = index.candidates;
     candidates.length = 0;
-    if (index.sorted) {
+    if (index.sorted && !index.moving.length) {
       for (let i = lo; i < entries.length && entries[i].x <= right; i++) candidates.push(entries[i].t);
     } else {
-      const selected = [];
+      const selected = index.moving.slice();
       for (let i = lo; i < entries.length && entries[i].x <= right; i++) selected.push(entries[i]);
       selected.sort((a,b) => a.order-b.order);
       for (const e of selected) candidates.push(e.t);
@@ -4549,27 +4635,12 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchColorTriggers(playerX, playerY) {
-    let triggered = null;
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchColorTriggerActivated ||= new Set();
-
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-
     if (this._touchColorTriggerSrcLen !== this._colorTriggers.length) this._buildTouchColorTriggers();
-    for (const trig of this._nearTrigs(this._touchColorTriggers, px, halfHitbox)) {
-      if (trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.index}`;
-      if (this._touchColorTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchColorTriggerActivated.add(uid);
-        (triggered ||= []).push(trig);
-      }
-    }
-
-    return triggered || EMPTY_TRIGGER_LIST;
+    this._colorHits = null;
+    this._scanTouch(this._touchColorTriggers, playerX, playerY, this._touchColorTriggerActivated ||= new Set(), this._recordTouchColor);
+    return this._colorHits || EMPTY_TRIGGER_LIST;
   }
+  _recordTouchColor(trig) { (this._colorHits ||= []).push(trig); }
   _buildTouchColorTriggers() {
     this._touchColorTriggers = this._colorTriggers.filter(t => t && t.touchTriggered && !t.spawnTriggered);
     this._touchColorTriggerSrcLen = this._colorTriggers.length;
@@ -5151,9 +5222,9 @@ window.LevelObject = class LevelObject {
       if (!(_0x937c72.x <= _0x5d0838)) {
         break;
       }
-      if (!_0x937c72.spawnTriggered) {
-        this._activeEnterEffect = _0x937c72.effect;
-        this._activeExitEffect = _0x937c72.effect;
+      if (!_0x937c72.spawnTriggered && !_0x937c72.touchTriggered &&
+          !this._isTriggerToggledOff(_0x937c72) && this._isTriggerSaveObjectLive(_0x937c72.uid)) {
+        this._applyEnterEffect(_0x937c72);
       }
       this._enterEffectTriggerIdx++;
     }
@@ -5402,8 +5473,8 @@ window.LevelObject = class LevelObject {
       spr._eeWorldX = finalX;
       spr._eeBaseY = finalY;
       if (spr._eeSectionIndex !== this._getSectionIndexForWorldX(finalX)) this._refreshSpriteSection(spr);
-      if (spr._coinWorldX !== undefined) spr._coinWorldX = spr.x / 2;
-      if (spr._coinWorldY !== undefined) spr._coinWorldY = (460 - spr.y) / 2;
+      if (spr._coinWorldX !== undefined) spr._coinWorldX = finalX;
+      if (spr._coinWorldY !== undefined) spr._coinWorldY = this._screenYToCollisionY(finalY);
     }
   }
 
@@ -5579,8 +5650,8 @@ window.LevelObject = class LevelObject {
     spr._eeWorldX = finalX;
     spr._eeBaseY = finalY;
     if (spr._eeSectionIndex !== this._getSectionIndexForWorldX(finalX)) this._refreshSpriteSection(spr);
-    if (spr._coinWorldX !== undefined) spr._coinWorldX = spr.x / 2;
-    if (spr._coinWorldY !== undefined) spr._coinWorldY = (460 - spr.y) / 2;
+    if (spr._coinWorldX !== undefined) spr._coinWorldX = finalX;
+    if (spr._coinWorldY !== undefined) spr._coinWorldY = this._screenYToCollisionY(finalY);
   }
 
   _applyGroupedColliderTransform(col) {
@@ -5703,22 +5774,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchMoveTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchMoveTriggerActivated ||= new Set();
-
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-
-    for (const trig of this._nearTrigs(this._moveTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchMoveTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchMoveTriggerActivated.add(uid);
-        this._startMoveTriggerTween(trig);
-      }
-    }
+    this._scanTouch(this._moveTriggers, playerX, playerY, this._touchMoveTriggerActivated ||= new Set(), this._startMoveTriggerTween);
   }
 
   stepMoveTriggers(dt) {
@@ -5726,6 +5782,7 @@ window.LevelObject = class LevelObject {
     let i = 0;
     while (i < this._activeMoveTweens.length) {
       const anim = this._activeMoveTweens[i];
+      if (anim.paused) { i++; continue; }
       const { trig } = anim;
       const dur = trig.duration > 0 ? trig.duration : 0;
 
@@ -5881,13 +5938,66 @@ window.LevelObject = class LevelObject {
     this._activePulses.push({ trig, elapsed: 0, totalDuration: totalDur > 0 ? totalDur : 0.01 });
   }
 
+  _parseSpawnRemap(raw) {
+    if (!raw) return null;
+    const pairs = String(raw).split(".", 2048);
+    const table = {};
+    for (let i = 0; i+1 < pairs.length; i += 2) {
+      const from = +pairs[i], to = +pairs[i+1];
+      if (Number.isSafeInteger(from) && Number.isSafeInteger(to) && from > 0 && to > 0 && from !== to)
+        table[from] = to;
+    }
+    return Object.keys(table).length ? table : null;
+  }
+
+  _remapTrigger(trig, table) {
+    // Never rewrite source membership, position, color components or timing.
+    // The same prefab can be running for several switches simultaneously.
+    const out = {...trig, inheritedRemap:table};
+    const remap = value => table[value] ?? value;
+    for (const key of ["targetGroup","centerGroup","followGroup","blockA","blockB","itemId","controlId"]) {
+      if (trig[key]) out[key] = remap(trig[key]);
+    }
+    if (trig.raw && trig.effectId !== 2903) {
+      const raw = out.raw = {...trig.raw};
+      for (const key of [51,71,80,95,416,455,534]) {
+        if (raw[key] && !(key === 534 && trig.effectId === 3030)) raw[key] = remap(raw[key]);
+      }
+      if ([1934,3602].includes(trig.effectId) && raw[392]) raw[392] = remap(raw[392]);
+      const pairKey = trig.effectId === 3607 ? 435 : trig.effectId === 2068 ? 152 : 0;
+      if (pairKey && raw[pairKey]) raw[pairKey] = String(raw[pairKey]).split(".")
+        .map((n,i) => i % 2 ? n : remap(n)).join(".");
+    }
+    return out;
+  }
+
+  _spawnInstance(columns, table) {
+    if (!table) return columns;
+    // The scheduler deduplicates by column identity. Preserve that for equal
+    // remaps, while keeping different remaps at the same time independent.
+    const cache = this._spawnInstances ||= new WeakMap();
+    let instances = cache.get(columns);
+    if (!instances) cache.set(columns, instances = new Map());
+    const key = JSON.stringify(table);
+    if (instances.has(key)) return instances.get(key);
+    const copy = columns.map(({offset,actions}) => ({
+      offset, actions:actions.map(({trig,run}) => ({trig:this._remapTrigger(trig,table),run}))
+    }));
+    if (instances.size >= 128) instances.delete(instances.keys().next().value);
+    instances.set(key,copy);
+    return copy;
+  }
+
   _queueSpawnTrigger(trig) {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
     const targetGroup = parseInt(trig.targetGroup ?? 0, 10);
     if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
     const group = this._getSpawnGroup(targetGroup);
     if (!group) return;
-    const columns = trig.spawnOrdered ? this._orderedSpawnColumns(group) : group.simultaneous;
+    const parent = trig.inheritedRemap || this._spawnRemap;
+    const remap = trig.remap && parent ? {...parent,...trig.remap} : trig.remap || parent;
+    const template = trig.spawnOrdered ? this._orderedSpawnColumns(group) : group.simultaneous;
+    const columns = this._spawnInstance(template,remap);
     const baseDelay = Math.max(0, Number(trig.delay) || 0);
     const randomDelay = Math.max(0, Number(trig.randomDelay) || 0);
     const randomizedDelay = randomDelay > 0
@@ -5932,10 +6042,7 @@ window.LevelObject = class LevelObject {
       colorManager?.triggerColor?.(trig.index, trig.color, trig.duration, trig.copy, trig.opacity);
       this.setChannelBlending(trig.index, !!trig.blending);
     });
-    add(this._enterEffectTriggers, trig => {
-      this._activeEnterEffect = trig.effect;
-      this._activeExitEffect = trig.effect;
-    });
+    add(this._enterEffectTriggers, this._applyEnterEffect);
     add(this._moveTriggers, this._startMoveTriggerTween);
     add(this._alphaTriggers, this._startAlphaTriggerTween);
     add(this._rotateTriggers, this._startRotateTriggerTween);
@@ -5982,37 +6089,26 @@ window.LevelObject = class LevelObject {
     return group.ordered = columns;
   }
 
-  _activateSpawnedGroup(groupId, colorManager, column) {
+  _activateSpawnedGroup(groupId, colorManager, column, inheritedRemap) {
     const group = this._getSpawnGroup(Number(groupId));
     if (!group || group.running) return;
+    const parent = this._spawnRemap;
+    const active = column || this._spawnInstance(group.simultaneous, inheritedRemap || parent)[0];
     group.running = true;
     try {
-      for (const { trig, run } of (column || group.simultaneous[0]).actions) {
+      for (const { trig, run } of active.actions) {
         if (this._isTriggerToggledOff(trig) || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+        this._spawnRemap = trig.inheritedRemap;
         run.call(this, trig, colorManager);
       }
     } finally {
+      this._spawnRemap = parent;
       group.running = false;
     }
   }
 
   checkTouchSpawnTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchSpawnTriggerActivated ||= new Set();
-
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-
-    for (const trig of this._nearTrigs(this._spawnTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchSpawnTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchSpawnTriggerActivated.add(uid);
-        this._queueSpawnTrigger(trig);
-      }
-    }
+    this._scanTouch(this._spawnTriggers, playerX, playerY, this._touchSpawnTriggerActivated ||= new Set(), this._queueSpawnTrigger);
   }
 
   stepSpawnTriggers(dt, colorManager) {
@@ -6048,6 +6144,8 @@ window.LevelObject = class LevelObject {
     this._activeSpawnDelays = [];
     this._spawnClock = 0;
     this._spawnedColumns.clear();
+    this._spawnRemap = null;
+    this._spawnInstances = null;
     if (window.isEditor) this._spawnGroups = null;
     this._touchSpawnTriggerActivated = new Set();
   }
@@ -6062,22 +6160,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchAlphaTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchAlphaTriggerActivated ||= new Set();
-
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-
-    for (const trig of this._nearTrigs(this._alphaTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchAlphaTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchAlphaTriggerActivated.add(uid);
-        this._startAlphaTriggerTween(trig);
-      }
-    }
+    this._scanTouch(this._alphaTriggers, playerX, playerY, this._touchAlphaTriggerActivated ||= new Set(), this._startAlphaTriggerTween);
   }
 
   stepAlphaTriggers(dt) {
@@ -6088,6 +6171,7 @@ window.LevelObject = class LevelObject {
     let i = 0;
     while (i < this._activeAlphaTweens.length) {
       const anim = this._activeAlphaTweens[i];
+      if (anim.paused) { i++; continue; }
       const { trig } = anim;
       const dur = trig.duration > 0 ? trig.duration : 0;
 
@@ -6175,7 +6259,7 @@ window.LevelObject = class LevelObject {
     while (this._rotateTriggerIdx < this._rotateTriggers.length) {
       const trig = this._rotateTriggers[this._rotateTriggerIdx];
       if (trig.x > playerX) break;
-      if (!trig.spawnTriggered) this._startRotateTriggerTween(trig);
+      if (!trig.spawnTriggered && !trig.touchTriggered && !this._isTriggerToggledOff(trig)) this._startRotateTriggerTween(trig);
       this._rotateTriggerIdx++;
     }
   }
@@ -6185,6 +6269,7 @@ window.LevelObject = class LevelObject {
     let i = 0;
     while (i < this._activeRotateTweens.length) {
       const anim = this._activeRotateTweens[i];
+      if (anim.paused) { i++; continue; }
       const { trig } = anim;
       const dur = trig.duration > 0 ? trig.duration : 0;
       anim.elapsed += dt;
@@ -6217,10 +6302,22 @@ window.LevelObject = class LevelObject {
     const targetGroup = parseInt(trig.targetGroup ?? 0, 10);
     if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
 
-    this._activeMoveTweens = this._activeMoveTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
-    this._activeRotateTweens = this._activeRotateTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
-    this._activeFollowPlayerYTweens = this._activeFollowPlayerYTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
-    this._activeFollowTweens = this._activeFollowTweens.filter(anim => anim?.trig?.targetGroup !== targetGroup);
+    // Stop addresses the source trigger, not every animation moving the same
+    // object. The Cellar stops its two elevator directions independently.
+    this._wdTimerControl?.(targetGroup, trig.useControlId, trig.action || 0);
+    const keep = entry => {
+      const match = trig.useControlId ? entry.trig.controlId === targetGroup : entry.trig.groups?.includes(targetGroup);
+      if (!match) return true;
+      if (trig.action !== 1 && trig.action !== 2) return false;
+      entry.paused = trig.action === 1;
+      return true;
+    };
+    this._activeMoveTweens = this._activeMoveTweens.filter(keep);
+    this._activeRotateTweens = this._activeRotateTweens.filter(keep);
+    this._activeFollowPlayerYTweens = this._activeFollowPlayerYTweens.filter(keep);
+    this._activeFollowTweens = this._activeFollowTweens.filter(keep);
+    this._activeAlphaTweens = this._activeAlphaTweens.filter(keep);
+    this._activeCollisionTriggers = this._activeCollisionTriggers.filter(keep);
   }
 
   checkStopTriggers(playerX) {
@@ -6233,22 +6330,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchStopTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchStopTriggerActivated ||= new Set();
-
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-
-    for (const trig of this._nearTrigs(this._stopTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchStopTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchStopTriggerActivated.add(uid);
-        this._executeStopTrigger(trig);
-      }
-    }
+    this._scanTouch(this._stopTriggers, playerX, playerY, this._touchStopTriggerActivated ||= new Set(), this._executeStopTrigger);
   }
 
   resetStopTriggers() {
@@ -6299,22 +6381,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchFollowPlayerYTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchFollowPlayerYTriggerActivated ||= new Set();
-
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-
-    for (const trig of this._nearTrigs(this._followPlayerYTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchFollowPlayerYTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchFollowPlayerYTriggerActivated.add(uid);
-        this._startFollowPlayerYTween(trig);
-      }
-    }
+    this._scanTouch(this._followPlayerYTriggers, playerX, playerY, this._touchFollowPlayerYTriggerActivated ||= new Set(), this._startFollowPlayerYTween);
   }
 
   stepFollowPlayerYTriggers(dt) {
@@ -6326,6 +6393,7 @@ window.LevelObject = class LevelObject {
     let i = 0;
     while (i < this._activeFollowPlayerYTweens.length) {
       const anim = this._activeFollowPlayerYTweens[i];
+      if (anim.paused) { i++; continue; }
       const { trig } = anim;
       anim.elapsed += dt;
 
@@ -6408,22 +6476,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchFollowTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchFollowTriggerActivated ||= new Set();
-
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-
-    for (const trig of this._nearTrigs(this._followTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup},${trig.followGroup}`;
-      if (this._touchFollowTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchFollowTriggerActivated.add(uid);
-        this._startFollowTriggerTween(trig);
-      }
-    }
+    this._scanTouch(this._followTriggers, playerX, playerY, this._touchFollowTriggerActivated ||= new Set(), this._startFollowTriggerTween);
   }
 
   stepFollowTriggers(dt) {
@@ -6433,6 +6486,7 @@ window.LevelObject = class LevelObject {
     let i = 0;
     while (i < this._activeFollowTweens.length) {
       const anim = this._activeFollowTweens[i];
+      if (anim.paused) { i++; continue; }
       const { trig } = anim;
       anim.elapsed += dt;
 
@@ -6540,20 +6594,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchAnimationTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchAnimationTriggerActivated ||= new Set();
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._nearTrigs(this._animationTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.animateId}`;
-      if (this._touchAnimationTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchAnimationTriggerActivated.add(uid);
-        this._executeAnimationTrigger(trig);
-      }
-    }
+    this._scanTouch(this._animationTriggers, playerX, playerY, this._touchAnimationTriggerActivated ||= new Set(), this._executeAnimationTrigger);
   }
 
   _executeAnimationTrigger(trig) {
@@ -6585,22 +6626,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchToggleTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchToggleTriggerActivated ||= new Set();
-
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-
-    for (const trig of this._nearTrigs(this._toggleTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchToggleTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchToggleTriggerActivated.add(uid);
-        this._executeToggleTrigger(trig);
-      }
-    }
+    this._scanTouch(this._toggleTriggers, playerX, playerY, this._touchToggleTriggerActivated ||= new Set(), this._executeToggleTrigger);
   }
 
   resetToggleTriggers() {
@@ -6674,22 +6700,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchShakeTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchShakeTriggerActivated ||= new Set();
-
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-
-    for (const trig of this._nearTrigs(this._shakeTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.duration}`;
-      if (this._touchShakeTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchShakeTriggerActivated.add(uid);
-        this._executeShakeTrigger(trig);
-      }
-    }
+    this._scanTouch(this._shakeTriggers, playerX, playerY, this._touchShakeTriggerActivated ||= new Set(), this._executeShakeTrigger);
   }
 
   checkPlayerVisibilityTriggers(playerX) {
@@ -6702,20 +6713,9 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchPlayerVisibilityTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._nearTrigs(this._playerVisTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.hide}`;
-      if (this._touchPlayerVisActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchPlayerVisActivated.add(uid);
-        this.playerHidden = trig.hide;
-      }
-    }
+    this._scanTouch(this._playerVisTriggers, playerX, playerY, this._touchPlayerVisActivated ||= new Set(), this._setTouchVisibility);
   }
+  _setTouchVisibility(trig) { this.playerHidden = trig.hide; }
 
   resetPlayerVisibilityTriggers() {
     this._playerVisTriggerIdx = 0;
@@ -6746,7 +6746,7 @@ window.LevelObject = class LevelObject {
   _executeOnDeathTrigger(trig, colorManager) {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
     if (trig.activate) {
-      this._activateSpawnedGroup(trig.targetGroup, colorManager);
+      this._activateSpawnedGroup(trig.targetGroup, colorManager, null, trig.inheritedRemap);
       this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: true });
     } else {
       this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: false });
@@ -6771,20 +6771,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchOnDeathTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchOnDeathTriggerActivated ||= new Set();
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._nearTrigs(this._onDeathTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchOnDeathTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchOnDeathTriggerActivated.add(uid);
-        this._armOnDeathTrigger(trig);
-      }
-    }
+    this._scanTouch(this._onDeathTriggers, playerX, playerY, this._touchOnDeathTriggerActivated ||= new Set(), this._armOnDeathTrigger);
   }
 
   resetOnDeathTriggers() {
@@ -6812,20 +6799,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchTouchTriggers(playerX, playerY) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchTouchTriggerActivated ||= new Set();
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._nearTrigs(this._touchTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchTouchTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchTouchTriggerActivated.add(uid);
-        this._armTouchTrigger(trig);
-      }
-    }
+    this._scanTouch(this._touchTriggers, playerX, playerY, this._touchTouchTriggerActivated ||= new Set(), this._armTouchTrigger);
   }
 
   stepTouchTriggers(p1Holding, p1Pressed, p2Holding, p2Pressed, colorManager) {
@@ -6841,13 +6815,13 @@ window.LevelObject = class LevelObject {
           if (trig.toggleType === 2) {
             this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: false });
           } else {
-            this._activateSpawnedGroup(trig.targetGroup, colorManager);
+            this._activateSpawnedGroup(trig.targetGroup, colorManager, null, trig.inheritedRemap);
             this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: true });
           }
         } else if (!isHolding && trig._holding) {
           trig._holding = false;
           if (trig.toggleType === 2) {
-            this._activateSpawnedGroup(trig.targetGroup, colorManager);
+            this._activateSpawnedGroup(trig.targetGroup, colorManager, null, trig.inheritedRemap);
             this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: true });
           } else {
             this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: false });
@@ -6856,14 +6830,14 @@ window.LevelObject = class LevelObject {
       } else {
         if (isPressed) {
           if (trig.toggleType === 1) {
-            this._activateSpawnedGroup(trig.targetGroup, colorManager);
+            this._activateSpawnedGroup(trig.targetGroup, colorManager, null, trig.inheritedRemap);
             this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: true });
           } else if (trig.toggleType === 2) {
             this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: false });
           } else {
             const isCurrentlyOff = Boolean(this._groupToggledOff?.[trig.targetGroup]);
             if (isCurrentlyOff) {
-              this._activateSpawnedGroup(trig.targetGroup, colorManager);
+              this._activateSpawnedGroup(trig.targetGroup, colorManager, null, trig.inheritedRemap);
               this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: true });
             } else {
               this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: false });
@@ -6892,6 +6866,28 @@ window.LevelObject = class LevelObject {
     this._touchTouchTriggerActivated = new Set();
   }
 
+  _collectCoinActions(coin, player) {
+    const raw = coin._collectRaw;
+    const small = coin.coinId === 1614;
+    if (small) this._wdPushEvent?.(63, player);
+    if (!raw) return;
+    const targetGroup = Number(raw[51]);
+    const cm = this._scene._colorManager;
+    if (targetGroup > 0 && (!small || !+raw[79])) {
+      const activate = !small || !!+raw[56];
+      this._executeToggleTrigger({targetGroup, activate});
+      // Run once per collected object. Coalescing simultaneous spawns would
+      // lose an increment if two pickups share a group in the same tick.
+      if (activate) this._activateSpawnedGroup(targetGroup, cm);
+    } else if (small && +raw[80] > 0) {
+      this._executePickupTrigger({itemId:+raw[80], count:+raw[78] ? -1 : 1}, cm);
+    }
+    if (+raw[440] > 0 && !window.enableLDM) {
+      this._executeTimeWarpTrigger({effectId:3608, raw:{51:+raw[440]},
+        origin:{cx:coin.x, cy:this._screenYToCollisionY(coin.y)}});
+    }
+  }
+
   _executePickupTrigger(trig, colorManager) {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
     const itemId = parseInt(trig.itemId ?? 0, 10);
@@ -6913,20 +6909,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchPickupTriggers(playerX, playerY, colorManager) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchPickupTriggerActivated ||= new Set();
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._nearTrigs(this._pickupTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.itemId}`;
-      if (this._touchPickupTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchPickupTriggerActivated.add(uid);
-        this._executePickupTrigger(trig, colorManager);
-      }
-    }
+    this._scanTouch(this._pickupTriggers, playerX, playerY, this._touchPickupTriggerActivated ||= new Set(), this._executePickupTrigger, colorManager);
   }
 
   resetPickupTriggers() {
@@ -6948,7 +6931,7 @@ window.LevelObject = class LevelObject {
     const current = this._itemCounts[trig.itemId] || 0;
     if (current >= trig.targetCount) {
       if (trig.activate) {
-        this._activateSpawnedGroup(trig.targetGroup, colorManager);
+        this._activateSpawnedGroup(trig.targetGroup, colorManager, null, trig.inheritedRemap);
         this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: true });
       } else {
         this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: false });
@@ -6980,20 +6963,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchCountTriggers(playerX, playerY, colorManager) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchCountTriggerActivated ||= new Set();
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._nearTrigs(this._countTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchCountTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchCountTriggerActivated.add(uid);
-        this._armCountTrigger(trig, colorManager);
-      }
-    }
+    this._scanTouch(this._countTriggers, playerX, playerY, this._touchCountTriggerActivated ||= new Set(), this._armCountTrigger, colorManager);
   }
 
   resetCountTriggers() {
@@ -7004,7 +6974,7 @@ window.LevelObject = class LevelObject {
 
   _armCollisionTrigger(trig) {
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
-    if (!trig.blockA || !trig.blockB || !(trig.targetGroup > 0)) return;
+    if (!(trig.blockA || trig.player1 || trig.player2) || !trig.blockB || !(trig.targetGroup > 0)) return;
     if (this._activeCollisionTriggers.some(entry => entry.trig === trig)) return;
     this._activeCollisionTriggers.push({ trig, colliding: false });
   }
@@ -7026,7 +6996,7 @@ window.LevelObject = class LevelObject {
     return true;
   }
 
-  _collisionBlocksTouch(idA, idB) {
+  _collisionBlocksTouch(idA, idB, player1 = false, player2 = false) {
     const scratch = this._collisionScratch || (this._collisionScratch = { x: 0, y: 0 });
     const blocks = this._collisionBlocks;
     let sources = blocks, targets = blocks;
@@ -7043,20 +7013,45 @@ window.LevelObject = class LevelObject {
       }
       sources = index.ids.get(idA);
       targets = index.ids.get(idB);
-      if (!sources || !targets) return false;
+      if (!targets || (!sources && !player1 && !player2)) return false;
+    }
+    // Player flags replace Block A. A stationary Block B also detects the
+    // player and its independent horizontal and vertical extents matter.
+    if (player1 || player2) {
+      const scene = this._scene;
+      const first = player1 && scene._state;
+      const second = player2 && scene._isDual && scene._state2;
+      for (const block of targets) {
+        if (block.blockId !== idB || !this._isCollisionBlockEnabled(block)) continue;
+        this._getCombinedGroupOffset(block, scratch);
+        const dx = Math.abs(scene._playerWorldX - block.x - scratch.x);
+        const y = block.y - scratch.y;
+        const halfX = block.halfX ?? block.half;
+        const halfY = block.halfY ?? block.half;
+        if (first && !first.isDead) {
+          const half = first.isMini ? 18 : 29;
+          if (dx < halfX + half && Math.abs(first.y - y) < halfY + half) return true;
+        }
+        if (second && !second.isDead) {
+          const half = second.isMini ? 18 : 29;
+          if (dx < halfX + half && Math.abs(second.y - y) < halfY + half) return true;
+        }
+      }
+      return false;
     }
     for (let i = 0; i < sources.length; i++) {
       const a = sources[i];
       if (a.blockId !== idA || !this._isCollisionBlockEnabled(a)) continue;
       this._getCombinedGroupOffset(a, scratch);
       const ax = a.x + scratch.x;
-      const ay = a.y + scratch.y;
+      // Group offsets use screen Y, while collision positions use world Y.
+      const ay = a.y - scratch.y;
       for (let j = 0; j < targets.length; j++) {
         const b = targets[j];
         if (b === a || b.blockId !== idB || (!a.dynamic && !b.dynamic) || !this._isCollisionBlockEnabled(b)) continue;
         this._getCombinedGroupOffset(b, scratch);
-        const reach = a.half + b.half;
-        if (Math.abs(ax - (b.x + scratch.x)) < reach && Math.abs(ay - (b.y + scratch.y)) < reach) return true;
+        if (Math.abs(ax - (b.x + scratch.x)) < (a.halfX ?? a.half) + (b.halfX ?? b.half) &&
+            Math.abs(ay - (b.y - scratch.y)) < (a.halfY ?? a.half) + (b.halfY ?? b.half)) return true;
       }
     }
     return false;
@@ -7068,17 +7063,19 @@ window.LevelObject = class LevelObject {
     for (let i = 0; i < active.length; i++) {
       const entry = active[i];
       const trig = entry.trig;
-      if (this._isTriggerToggledOff(trig)) continue;
-      const touching = this._collisionBlocksTouch(trig.blockA, trig.blockB);
+      if (entry.paused || this._isTriggerToggledOff(trig)) continue;
+      const touching = this._collisionBlocksTouch(trig.blockA, trig.blockB, trig.player1, trig.player2);
       if (touching === entry.colliding) continue;
       entry.colliding = touching;
       if (touching !== trig.onExit) {
         this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: trig.activate });
+        if (trig.activate) this._queueSpawnTrigger({ targetGroup: trig.targetGroup, inheritedRemap: trig.inheritedRemap });
       }
     }
   }
 
   resetCollisionTriggers() {
+    this._touchCollisionActivated = new Set();
     this._collisionTriggerIdx = 0;
     this._activeCollisionTriggers = [];
   }
@@ -7096,7 +7093,7 @@ window.LevelObject = class LevelObject {
     }
     if (matched) {
       if (trig.activate) {
-        this._activateSpawnedGroup(trig.targetGroup, colorManager);
+        this._activateSpawnedGroup(trig.targetGroup, colorManager, null, trig.inheritedRemap);
         this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: true });
       } else {
         this._executeToggleTrigger({ targetGroup: trig.targetGroup, activate: false });
@@ -7116,20 +7113,7 @@ window.LevelObject = class LevelObject {
   }
 
   checkTouchInstantCountTriggers(playerX, playerY, colorManager) {
-    const px = Number(playerX) || 0;
-    const py = Number(playerY) || 0;
-    this._touchInstantCountTriggerActivated ||= new Set();
-    const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
-    const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._nearTrigs(this._instantCountTriggers, px, halfHitbox)) {
-      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
-      if (this._touchInstantCountTriggerActivated.has(uid)) continue;
-      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
-        this._touchInstantCountTriggerActivated.add(uid);
-        this._executeInstantCountTrigger(trig, colorManager);
-      }
-    }
+    this._scanTouch(this._instantCountTriggers, playerX, playerY, this._touchInstantCountTriggerActivated ||= new Set(), this._executeInstantCountTrigger, colorManager);
   }
 
   resetInstantCountTriggers() {
@@ -7138,6 +7122,7 @@ window.LevelObject = class LevelObject {
   }
 
   resetRotateTriggers() {
+    this._touchRotateActivated = new Set();
     this._rotateTriggerIdx = 0;
     this._activeRotateTweens = [];
     this._groupRotations = {};
@@ -7195,7 +7180,7 @@ window.LevelObject = class LevelObject {
     while (this._pulseTriggerIdx < this._pulseTriggers.length) {
       const trig = this._pulseTriggers[this._pulseTriggerIdx];
       if (trig.x > playerX) break;
-      if (!trig.spawnTriggered) this._startPulseTrigger(trig);
+      if (!trig.spawnTriggered && !trig.touchTriggered && !this._isTriggerToggledOff(trig)) this._startPulseTrigger(trig);
       this._pulseTriggerIdx++;
     }
   }
@@ -7341,6 +7326,7 @@ window.LevelObject = class LevelObject {
   }
 
   resetPulseTriggers() {
+    this._touchPulseActivated = new Set();
     this._colorDirty = true;
     this._scene?._colorManager?.clearPulses?.();
     this._pulseTriggerIdx = 0;
@@ -7645,6 +7631,7 @@ window.LevelObject = class LevelObject {
     this._visibleColorStamp = stamp;
   }
   resetEnterEffectTriggers() {
+    this._touchEnterActivated = new Set();
     this._enterEffectTriggerIdx = 0;
     this._activeEnterEffect = 0;
     this._activeExitEffect = 0;

@@ -93,7 +93,7 @@ test('search filters narrow saved data and unsupported requests never get unfilt
   await assert.rejects(publicData(search, { type: 0, str: 'no-matching-level-12345678' }), /Unavailable/)
 })
 
-test('only a previously fetched matching positive-ID level can be downloaded offline', async () => {
+test('a cached download is scoped to its exact positive ID', async () => {
   const record = '1:123:2:Example:4:payload:6:99#author'
   window.fetchGdApi = async () => new Response(record)
   const meta = {}
@@ -147,4 +147,117 @@ test('public API finds actual saved metadata by ID and name, without inventing f
   await assert.rejects(onlineAPI.download(level.id),/Unavailable/)
   await assert.rejects(onlineAPI.get(-1),/positive/)
   await assert.rejects(onlineAPI.search('',{page:-1}),/Invalid/)
+})
+
+test('a browser-readable search keeps real IDs and credits and never forwards game tokens', async () => {
+  window.useDirectInternet = true
+  let request
+  globalThis.fetch = async (url, init) => {
+    request = [url.href, init.credentials]
+    return Response.json([{
+      id:'6508283', name:'ReTraY', playerID:'4993756', accountID:'225521',
+      author:'DiMaViKuLov26', length:'Long', difficulty:'Easy', customSong:'557117',
+      stars:2, downloads:141609377, likes:9263633, results:1,
+    }])
+  }
+  const hit = await onlineAPI.get('6508283')
+  assert.equal(hit.source, 'gdbrowser')
+  assert.equal(hit.saved, false)
+  assert.deepEqual(request, ['https://gdbrowser.com/api/search/6508283','omit'])
+  assert.equal(hit.level.creator, 'DiMaViKuLov26')
+  assert.equal(hit.level.difficulty, 'Easy')
+  assert.equal(hit.level.songId, '557117')
+  assert.equal(hit.level.downloads, 141609377)
+  await assert.rejects(onlineAPI.get('123123123'), /Unavailable/)
+  await assert.rejects(onlineAPI.download('6508283'), /Unavailable/)
+  globalThis.fetch = offline
+  assert.equal((await onlineAPI.get('6508283')).source,'memory')
+})
+
+test('included levels have matching server metadata and decodable project files', async () => {
+  const {gunzipSync} = await import('node:zlib')
+  const fetchSnapshot = globalThis.fetch
+  globalThis.fetch = async url => typeof url === 'string'
+    ? new Response(await readFile(new URL('../'+url, import.meta.url)))
+    : fetchSnapshot(url)
+  for (const [id, name] of [
+    [4284013,'Nine Circles'], [56199846,'Sunshine'], [116489424,'The Dark Star'], [10565740,'Bloodbath'],
+  ]) {
+    const item = await onlineAPI.download(id)
+    assert.equal(item.level.id,String(id))
+    assert.equal(item.level.name,name)
+    assert.ok(item.level.creator)
+    assert.equal(item.source,'included')
+    assert.equal(item.saved,true)
+    assert.ok(gunzipSync(Buffer.from(item.data,'base64url')).toString().startsWith('k'))
+  }
+  await assert.rejects(onlineAPI.download(100), /Unavailable/)
+})
+
+test('Phaser and the SDK share default search parameters and report only available snapshot pages', async () => {
+  let requests = 0
+  window.fetchGdApi = async () => {
+    requests++
+    return new Response('1:654:2:Shared:6:99#99:Creator:733##1:0:10')
+  }
+  const [ui, api] = await Promise.all([
+    publicData(search, { type: 6 }), onlineAPI.search('', { type: 6 }),
+  ])
+  assert.equal(requests,1)
+  assert.equal(results(ui).levels[0][1],api.levels[0].id)
+  assert.equal(api.total,1)
+  window.fetchGdApi = offline
+  const snapshot = await onlineAPI.search('Speed Racer')
+  assert.equal(snapshot.source,'snapshot')
+  assert.equal(snapshot.levels.length,10)
+  assert.equal(snapshot.total,10)
+  const meta = {}
+  await publicData(lists, { type:6, page:1 }, false, meta)
+  assert.equal(meta.available,30)
+})
+
+test('saved profile data supports exact lookup and play without a network or stale cross-profile copies', async () => {
+  const key = '87654321'
+  const record = {
+    levelString:'saved-level', savedAt:1234,
+    fields:{1:key,2:'Profile Test',6:'17',12:'0',35:'123'},
+  }
+  let requests = 0
+  window.fetchGdApi = async () => { requests++; return offline() }
+  window.WDStore = { getItem:() => JSON.stringify([{id:'online_'+key,author:'Creator',songAuthor:'Composer'}]) }
+  window.LevelDB = {load:async id => id === key ? record : undefined}
+  const file = await onlineAPI.download(key, {preferSaved:true})
+  assert.equal(requests,0)
+  assert.equal(file.source,'profile')
+  assert.equal(file.time,1234)
+  assert.equal(file.level.songId,'123')
+  assert.equal(file.level.songAuthor,'Composer')
+  assert.equal(file.level.creator,'Creator')
+  assert.equal(file.data,'saved-level')
+  const lookup = await onlineAPI.get(key)
+  assert.equal(lookup.source,'profile')
+  assert.equal(lookup.level.name,'Profile Test')
+  assert.equal(lookup.data,undefined)
+  assert.equal(lookup.level.fields[4],undefined)
+  assert.equal((await onlineAPI.download(key)).source,'profile')
+  window.LevelDB = {load:async () => undefined}
+  await assert.rejects(onlineAPI.download(key),/Unavailable/)
+  window.LevelDB = {load:async () => record}
+  await assert.rejects(onlineAPI.download('99999999'),/Unavailable/)
+})
+
+test('the browser fallback excludes unsupported filters, unrelated IDs, credentials and timed results', async () => {
+  window.useDirectInternet = true
+  let requests=0
+  globalThis.fetch = async url => {
+    if(url.hostname !== 'gdbrowser.com') return Response.json(saved)
+    requests++
+    assert.equal(url.searchParams.has('secret'),false)
+    return Response.json([{id:'87654321',name:'Mismatch',playerID:17}])
+  }
+  await assert.rejects(onlineAPI.search('secret',{unknownFilter:1}), /Unavailable/)
+  await assert.rejects(onlineAPI.search('',{type:21}), /Unavailable/)
+  assert.equal(requests,0)
+  await assert.rejects(onlineAPI.get('99999999'), /Unavailable/)
+  assert.equal(requests,1)
 })

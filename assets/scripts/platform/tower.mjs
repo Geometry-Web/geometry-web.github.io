@@ -344,6 +344,7 @@ export function towerSpawn(scene) {
   t.finish=false
   scene._attemptsLabel?.setVisible(false)
   const {x,y}=t.spawn
+  t.respawnEvent=t.visited.size>0
   scene._playerWorldX=x
   scene._cameraX=x-centerX
   scene._cameraY=Math.max(0,y-220)
@@ -355,6 +356,10 @@ export function towerSpawn(scene) {
 }
 export function towerMove(scene,forward,dt) {
   const t=scene._tower
+  if(t.respawnEvent && scene._level?._wdPushEvent){
+    scene._level._wdPushEvent(64,scene._state)
+    t.respawnEvent=false
+  }
   const direction=Number(t.right || window.kbDirectionDown('right'))-
     Number(t.left || window.kbDirectionDown('left'))
   const limit=dt*(direction?8:13)
@@ -365,6 +370,7 @@ export function towerMove(scene,forward,dt) {
     if(Math.abs(x-flag.x)>46 || Math.abs(y-flag.y)>68 || t.visited.has(flag))continue
     t.visited.add(flag)
     t.spawn={x,y}
+    scene._level?._wdPushEvent?.(60,scene._state)
     scene._audio.playEffect('gold02',{volume:.6})
   }
   return Math.max(30-x,t.speed*forward)

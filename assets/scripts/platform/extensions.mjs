@@ -1,4 +1,4 @@
-import { logicFields } from './logic.mjs'
+import { extraTriggers } from './effects.mjs?v=6'
 export const targets = Object.freeze(['2.209', '2.2091'])
 const supported = version => version === '*' || targets.includes(version)
 const idPattern = /^[a-z0-9_.-]+$/i
@@ -21,7 +21,7 @@ export function item(input) {
   }
   if (value.properties && (typeof value.properties !== 'object' || Array.isArray(value.properties)))
     throw Error('Invalid item properties')
-  if (value.triggerId != null && !Object.hasOwn(logicFields,value.triggerId) && ![29,30,901,1006,1007,1049,1268,1346,1347,1520,1585,1595,1611,1612,1613,1616,1811,1812,1814,1815,1816,1817,1913,1914,1916,1935,2015,2904,2919,2920,2921,2922,3029,3030,3600].includes(value.triggerId))
+  if (value.triggerId != null && !extraTriggers.has(+value.triggerId) && ![29,30,901,1006,1007,1049,1268,1346,1347,1520,1585,1595,1611,1612,1613,1616,1811,1812,1814,1815,1816,1817,1913,1935].includes(value.triggerId))
     throw Error('Unsupported trigger adapter')
   if (
     value.fields &&

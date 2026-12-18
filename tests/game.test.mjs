@@ -58,14 +58,17 @@ test('Integrated Phaser workflows', async () => {
       await p.evaluate(() => ({
         logos: [_gameScene._logo.texture.key, _gameScene._robLogo.texture.key],
         links: _gameScene._socialIcons.map((icon) => icon.frame.name),
-        notice: Boolean(_gameScene._newsPopup),
+        notice: _gameScene._newsPopup && _gameScene._newsPages[0].title,
       })),
       {
         logos: ['geometryDashLogo', 'robTopLogo'],
         links: ['gj_fbIcon_001.png', 'gj_twIcon_001.png', 'gj_ytIcon_001.png', 'gj_twitchIcon_001.png', 'gj_githubIcon_001.png'],
-        notice: false,
+        notice: 'Platformer is new and in testing!',
       },
     )
+    await snap('news')
+    await p.keyboard.press('Escape')
+    await p.waitForFunction(() => !_gameScene._newsPopup)
     await snap('home')
     await p.evaluate(()=>_gameScene._openCreatorMenu())
     await p.waitForTimeout(600)
@@ -81,7 +84,7 @@ test('Integrated Phaser workflows', async () => {
     await tap('Treasure Room')
     await p.getByText(/Earn five Demon Keys/).waitFor()
     await click('Close')
-    const database = 'https://www.boomlings.com/database/**'
+    const database = /^https:\/\/(?:www\.boomlings\.com\/database|gdbrowser\.com\/api)\//
     await p.route(database, route => route.abort('failed'))
     try {
       for (const kind of ['lists', 'mapPacks']) {
@@ -538,6 +541,8 @@ test('Integrated Phaser workflows', async () => {
       for(const [i, name] of floors.entries()) {
         await p.reload({waitUntil:'domcontentloaded'})
         await p.waitForFunction(()=>window._gameScene?._menuActive && window.WD,null,{timeout:30000})
+        await p.waitForFunction(()=>!!_gameScene._newsPopup)
+        await p.keyboard.press('Escape')
         await p.waitForTimeout(550)
         await p.evaluate(()=>{
           window.currentlevel=window.allLevels[21]
@@ -605,11 +610,46 @@ test('Integrated Phaser workflows', async () => {
         await p.keyboard.down(i===0?'a':'ArrowLeft')
         await p.waitForFunction(()=>_gameScene._tower.speed < 0)
         await p.keyboard.up(i===0?'a':'ArrowLeft')
+        if (name === 'The Sewers') {
+          // Start on the ledge beside the ladder. Only keyboard inputs move
+          // the cube onto and up the three overlapping one-way platforms.
+          await p.evaluate(()=>{
+            const s = _gameScene
+            s._tower.spawn = {x:1725,y:391}
+            WD.towerSpawn(s)
+          })
+          await p.waitForFunction(()=>_gameScene._state.onGround)
+          await p.keyboard.down('d')
+          await p.waitForFunction(()=>_gameScene._playerWorldX>1825, null, {timeout:2500})
+          await p.keyboard.up('d')
+          await p.waitForFunction(()=>_gameScene._tower.speed===0)
+          await p.keyboard.down('w')
+          await p.waitForFunction(()=>_gameScene._state.y>745, null, {timeout:3500})
+          await p.keyboard.up('w')
+          await p.waitForFunction(()=>_gameScene._state.onGround && Math.abs(_gameScene._state.y-743.706)<0.1)
+          await p.keyboard.down('ArrowLeft')
+          await p.waitForFunction(()=>_gameScene._playerWorldX<1750 && _gameScene._state.onGround)
+          await p.keyboard.up('ArrowLeft')
+          assert.equal(await p.evaluate(()=>_gameScene._state.isDead), false)
+          // Place the cube on a real small coin and let the normal physics
+          // loop handle contact, SFX, particles and the spawned Pickup.
+          const before = await p.evaluate(()=>{
+            const s = _gameScene, l = s._level
+            const coin = l.objects.find(c=>c.coinId===1614 && +c._collectRaw?.[51]===4 && !c.activated && !c.disabled)
+            s._tower.spawn = {x:coin.x,y:coin.y}
+            WD.towerSpawn(s)
+            return l._itemCounts[2] || 0
+          })
+          await p.waitForFunction(n=>_gameScene._level._itemCounts[2]===n+1,before,{timeout:3000})
+          await p.waitForTimeout(100)
+          assert.equal(await p.evaluate(()=>_gameScene._level._itemCounts[2]),before+1)
+        }
         await p.keyboard.press('Escape')
         await p.waitForFunction(()=>_gameScene._paused)
         await p.waitForTimeout(500)
         await p.keyboard.press('Escape')
         await p.waitForFunction(()=>_gameScene._levelSelectIsTowerPage && !document.querySelector('.wd-tower-controls'))
+        assert.equal(await p.evaluate(()=>!!_gameScene._newsPopup), false)
         console.log(name,'loaded, moved, jumped, turned and returned')
       }
     }

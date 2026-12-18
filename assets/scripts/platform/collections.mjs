@@ -212,7 +212,8 @@ export function showCollections(scene, kind, title, route, parse, page = 0, filt
       const params = lists ? { type: filter ? 0 : 6, str: filter, page } : { page }
       const text = await publicData('/' + route + '.php', params, refresh, meta)
       if (!root.open || serial !== request) return
-      const {data,count} = parse(text, kind)
+      const {data,count:remoteCount} = parse(text, kind)
+      const count = meta.available ?? remoteCount
       const completed = new Set(readLocal('gd_completedSet'))
       pending.remove()
       if (!data.length) el(list, 'p', 'No results found.')

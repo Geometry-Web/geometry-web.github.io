@@ -4,8 +4,8 @@ import { button, el } from './controls.mjs?v=3'
 const scroll = { 143: 'X speed', 144: 'Y speed' }
 export const visualFields = {
   32: {}, 33: {}, 1818: {}, 1819: {},
-  2903: { 21: 'Color 1', 22: 'Color 2', 174: 'Blending', 202: 'Layer', 203: 'Bottom left',
-    204: 'Bottom right', 205: 'Top left', 206: 'Top right', 207: 'Vertex mode', 208: 'Disable', 209: 'Gradient ID' },
+  2903: { 21: 'Color 1', 22: 'Color 2', 174: 'Blending', 202: 'Layer', 203: 'Top / vertex BL',
+    204: 'Bottom / vertex BR', 205: 'Left / vertex TL', 206: 'Right / vertex TR', 207: 'Vertex mode', 208: 'Disable', 209: 'Gradient ID' },
   2999: { 28: 'X offset', 29: 'Y offset', 10: 'Duration', 30: 'Easing', 85: 'Rate' },
   3031: { 535: 'Middleground ID' },
   3606: scroll, 3612: scroll,
@@ -165,36 +165,68 @@ function drawMG(level, live, mg) {
   live.mg.tilePositionY = -scene._cameraY * mg.speedY + mg.y
 }
 
+function mixColor(a, b, t) {
+  if (t <= 0) return a
+  if (t >= 1) return b
+  const red = Math.round((a >> 16 & 255) * (1-t) + (b >> 16 & 255) * t)
+  const green = Math.round((a >> 8 & 255) * (1-t) + (b >> 8 & 255) * t)
+  const blue = Math.round((a & 255) * (1-t) + (b & 255) * t)
+  return (red << 16) | (green << 8) | blue
+}
+
 function drawGradients(level, live, gradients) {
   const scene = level._scene, colors = scene._colorManager
   if (!colors) return
+  const camera = scene.cameras?.main
+  const {width, height} = scene.scale
+  const dx = (level.container?.x ?? -scene._cameraX) - (camera?.scrollX || 0)
+  const dy = (level.container?.y ?? scene._cameraY) - (camera?.scrollY || 0)
+  // Unassigned boundaries extend to the viewport, including the margins
+  // revealed by zooming out and rotating the camera.
+  const zoom = camera?.zoom || 1, angle = camera?.rotation || 0
+  const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle))
+  const hw = (width * cos + height * sin) / (2 * zoom)
+  const hh = (height * cos + width * sin) / (2 * zoom)
   for (const [id, raw] of Object.entries(gradients)) {
     let node = live.gradients.get(id)
     if (!node) {
       node = scene.add.image(0, 0, '__WHITE').setScrollFactor(0)
       live.gradients.set(id, node)
     }
-    const corners = [203,204,205,206].map(key => center(level, +raw[key]))
-    const width = scene.scale.width, height = scene.scale.height
-    const coords = corners.map((c,i) => c ? [c.cx - scene._cameraX,c.cy + scene._cameraY]
-      : [i % 2 ? width : 0,i < 2 ? height : 0])
-    if (!+raw[207]) {
-      const start = corners[0], end = corners[1]
-      coords[0] = [0, start ? start.cy + scene._cameraY : height]
-      coords[1] = [width, coords[0][1]]
-      coords[2] = [0, end ? end.cy + scene._cameraY : 0]
-      coords[3] = [width, coords[2][1]]
+    let left = width/2 - hw, right = width/2 + hw, top = height/2 - hh, bottom = height/2 + hh
+    if (+raw[207]) {
+      const corners = [203,204,205,206].map(key => center(level, +raw[key]))
+      const x = corners.map((c,i) => c ? c.cx + dx : i % 2 ? right : left)
+      const y = corners.map((c,i) => c ? c.cy + dy : i < 2 ? bottom : top)
+      left = Math.min(...x)
+      right = Math.max(...x)
+      top = Math.min(...y)
+      bottom = Math.max(...y)
+    } else {
+      const up = center(level, +raw[203]), down = center(level, +raw[204])
+      const l = center(level, +raw[205]), r = center(level, +raw[206])
+      if (up) top = up.cy + dy
+      if (down) bottom = down.cy + dy
+      if (l) left = l.cx + dx
+      if (r) right = r.cx + dx
     }
-    const x = coords.map(p => p[0]), y = coords.map(p => p[1])
-    const left = Math.min(...x), top = Math.min(...y), w = Math.max(...x)-left, h = Math.max(...y)-top
+    node.setVisible(right > left && bottom > top)
+    if (!node.visible) continue
+    node.setPosition((left+right)/2, (top+bottom)/2).setDisplaySize(right-left, bottom-top)
+    // Rotation changes the color direction inside the boundaries. Rotating
+    // the whole quad instead turns the horizontal sewer glow into a column.
+    const rotation = value(raw[6]) * Math.PI / 180
+    const u = Math.cos(rotation), v = Math.sin(rotation)
+    const sum = Math.abs(u) + Math.abs(v)
+    const tl = .5 - (u+v)/(2*sum), tr = .5 + (u-v)/(2*sum)
     const c1 = +raw[21] || 1, c2 = +raw[22] || 2
-    const bottom = colors.getHex(c1), upper = colors.getHex(c2)
-    const bottomA = colors.getOpacity(c1), upperA = colors.getOpacity(c2)
+    const a = colors.getHex(c1), b = colors.getHex(c2)
+    const alpha = colors.getOpacity(c1), diff = colors.getOpacity(c2) - alpha
     const layer = +raw[202] || 0
-    node.setPosition(left+w/2,top+h/2).setDisplaySize(w,h).setAngle(value(raw[6]))
-      .setDepth(layer < 8 ? -7 + layer * .8 : 1 + (layer-8)*1.8)
+    node.setDepth(layer < 8 ? -7 + layer * .8 : 1 + (layer-8)*1.8)
       .setBlendMode(+raw[174] ? 'ADD' : 'NORMAL')
-      .setTint(upper, upper, bottom, bottom).setAlpha(upperA,upperA,bottomA,bottomA)
+      .setTint(mixColor(a,b,tl), mixColor(a,b,tr), mixColor(a,b,1-tr), mixColor(a,b,1-tl))
+      .setAlpha(alpha+diff*tl, alpha+diff*tr, alpha+diff*(1-tr), alpha+diff*(1-tl))
   }
 }
 

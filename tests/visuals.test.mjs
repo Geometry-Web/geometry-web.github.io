@@ -63,3 +63,31 @@ test('Ghost images expire after turning off trails', () => {
   assert.equal(ghost.destroyed,true)
   assert.equal(level._wdVisual.ghosts.length,0)
 })
+
+test('Sewers light follows its top and bottom guides across the zoomed viewport', () => {
+  const { scene, level, run, step } = setup()
+  scene.cameras = { main: { zoom: .8, scrollX: 5, scrollY: -70 } }
+  scene._colorManager = { getHex:id => id === 15 ? 0 : 0x569500, getOpacity:() => 1 }
+  scene.add.image = () => Object.assign(sprite(), {
+    setDisplaySize(w,h) { this.w = w; this.h = h; return this },
+    setBlendMode() { return this },
+    setTint(...colors) { this.colors = colors; return this },
+  })
+  const guides = level._wdGuides = new Map([
+    [5, { cx:10, cy:50 }], [4, { cx:10, cy:470 }],
+    [6, { cx:100, cy:0 }], [7, { cx:800, cy:0 }],
+  ])
+  level._getGroupCenter = id => guides.get(id)
+  const raw = { 6:90, 21:15, 22:16, 174:1, 202:4, 203:5, 204:4 }
+  run(2903, raw)
+  step(.01)
+  const node = level._wdVisual.gradients.get('0')
+  assert.deepEqual([node.x,node.y,node.w,node.h], [480,340,1200,420])
+  assert.deepEqual(node.colors,[0,0,0x569500,0x569500])
+  run(2903, { ...raw, 6:-90, 205:6, 206:7 })
+  step(.01)
+  assert.deepEqual([node.x,node.w], [425,700])
+  assert.deepEqual(node.colors,[0x569500,0x569500,0,0])
+  run(2903, { 208:1 })
+  assert.ok(node.destroyed)
+})

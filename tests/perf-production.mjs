@@ -23,7 +23,11 @@ async function open(t, options = {}) {
     await browser.close()
     assert.deepEqual(errors, [])
   })
-  const ready = () => page.waitForFunction(() => window.WD && window._gameScene?._menuActive)
+  const ready = async () => {
+    await page.waitForFunction(() => window.WD && window._gameScene?._menuActive && _gameScene._newsPopup)
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !_gameScene._newsPopup)
+  }
   const start = async () => {
     await page.goto('http://127.0.0.1:' + server.address().port + '/index.html', {waitUntil:'domcontentloaded'})
     await ready()
@@ -67,6 +71,42 @@ test('Production can reopen the menu and a previously fetched level without the 
   assert.equal(await page.evaluate(() => localStorage.getItem('test-progress')), 'kept')
 })
 
+test('A level ID opens a result and starts the included copy when live services fail', async t => {
+  const {page, start} = await open(t,{serviceWorkers:'block'})
+  await page.route(/^https:/, route => route.abort('failed'))
+  await start()
+  await page.evaluate(() => _gameScene._openSearchMenu())
+  await page.waitForFunction(() => _gameScene._searchHtmlInput)
+  const press = async target => {
+    const pos = await page.evaluate(key => {
+      const scene = _gameScene
+      const obj = scene.children.list.find(o => key === 'input'
+        ? o.type === 'Zone' && o.depth === 107 : o.name === key)
+      const rect = scene.game.canvas.getBoundingClientRect()
+      return [rect.left + obj.x * rect.width / scene.scale.gameSize.width,
+        rect.top + obj.y * rect.height / scene.scale.gameSize.height]
+    }, target)
+    await page.mouse.click(...pos)
+  }
+  await page.waitForTimeout(550)
+  await press('input')
+  await page.keyboard.type('4284013')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => _gameScene.children.list.some(o => o.name === 'wd-result-4284013'))
+  await page.waitForTimeout(550)
+  await press('wd-result-4284013')
+  await page.waitForFunction(() => _gameScene._playOverlay)
+  await page.waitForTimeout(550)
+  assert.deepEqual(await page.evaluate(() => [_selectedLevelData.name, _selectedLevelData.author]),
+    ['Nine Circles','Zobros'])
+  await page.mouse.click(640,221)
+  await page.waitForTimeout(750)
+  await page.mouse.click(784,500) // Play without the optional custom song.
+  await page.waitForFunction(() => !_gameScene._menuActive && !_gameScene._wdBuilding &&
+    window.currentlevel[2] === 'online_4284013' && window.levelObjects?.length === 14894)
+  assert.equal(await page.evaluate(() => !!_gameScene._newsPopup), false)
+})
+
 test('Missing BC3 fire sheet falls back to the original PNG', async t => {
   const {page, start} = await open(t, {serviceWorkers:'block'})
   let aborted = false
@@ -87,7 +127,7 @@ test('Missing BC3 fire sheet falls back to the original PNG', async t => {
 })
 
 test('Account UI round trip against an isolated Puter fixture', async t => {
-  const {page, start, click} = await open(t, {serviceWorkers:'block'})
+  const {page, start, click, ready} = await open(t, {serviceWorkers:'block'})
   function fixture() {
     window.puter = {
       env:'web', defaultGUIOrigin:'https://puter.com',
@@ -113,6 +153,7 @@ test('Account UI round trip against an isolated Puter fixture', async t => {
   const name = page.getByLabel('Menu name')
   async function change(label) {
     await Promise.all([page.waitForEvent('domcontentloaded'), click(label)])
+    await ready()
     await name.waitFor()
     return name.inputValue()
   }
