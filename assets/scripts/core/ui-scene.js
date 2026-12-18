@@ -3454,6 +3454,38 @@ class UIScene extends Phaser.Scene {
       this._fadeMenuOut(destroy);
     };
   }
+  // Phaser hit-tests each child using its own scroll factor. Keep the
+  // entire tree in the same coordinates and undo the camera at its root.
+  // This also covers new children created when a settings tab changes.
+  _pinToScreen(root) {
+    const {x, y} = root;
+    const camera = this.cameras.main;
+    const events = this.events;
+    let scrollX, scrollY, angle, zoom, ox, oy;
+    const sync = () => {
+      const cx = camera.width * camera.originX, cy = camera.height * camera.originY;
+      if (scrollX === camera.scrollX && scrollY === camera.scrollY &&
+          zoom === camera.zoom && angle === camera.rotation && ox === cx && oy === cy) return;
+      scrollX = camera.scrollX;
+      scrollY = camera.scrollY;
+      zoom = camera.zoom;
+      angle = camera.rotation;
+      ox = cx;
+      oy = cy;
+      const cos = Math.cos(angle) / zoom, sin = Math.sin(angle) / zoom;
+      root.setPosition(scrollX + cx + (x - cx) * cos + (y - cy) * sin,
+                       scrollY + cy + (y - cy) * cos - (x - cx) * sin);
+      root.setRotation(-angle).setScale(1 / zoom);
+    };
+    sync();
+    events.on("postupdate", sync);
+    root.once("destroy", () => events.off("postupdate", sync));
+    return root;
+  }
+  _overlayLayer(depth) {
+    const root = this.add.container(0, 0).setDepth(depth);
+    return this._paused ? this._pinToScreen(root) : root.setScrollFactor(0);
+  }
   _createHUDElements() {
     this._percentageLabel = this.add.bitmapText(screenWidth / 2, 20, "bigFont", "0%", 32).setOrigin(0.5, 0.5);
     this._percentageLabel.setVisible(false);
@@ -3503,7 +3535,11 @@ class UIScene extends Phaser.Scene {
 
     this._updatePracticeHUDBar = () => {};
 
-    this._pauseBtn = this.add.image(screenWidth - 30, 30, "GJ_WebSheet", "GJ_pauseBtn_clean_001.png").setScrollFactor(0).setDepth(30).setAlpha(75 / 255).setVisible(false);
+    this._hudLabels = this._pinToScreen(this.add.container(0, 0, [
+      this._percentageLabel, this._noclipIndicator, this._accuracyIndicator, this._deathsIndicator, this._bottedIndicator
+    ]).setDepth(100));
+    this._pauseBtn = this._pinToScreen(this.add.image(screenWidth - 30, 30, "GJ_WebSheet", "GJ_pauseBtn_clean_001.png"))
+      .setDepth(30).setAlpha(75 / 255).setVisible(false);
     this._pauseBtn.setInteractive();
     this._expandHitArea(this._pauseBtn, 2);
     this._pauseBtn.on("pointerdown", () => this._pauseGame());
@@ -4350,8 +4386,7 @@ class UIScene extends Phaser.Scene {
     this._attemptsLabel = this.add.bitmapText(0, 0, "bigFont", "Attempt 1", 65).setOrigin(0.5, 0.5).setVisible(false);
     this._level.topContainer.add(this._attemptsLabel);
     this._positionAttemptsLabel();
-    this._checkpointBtnContainer = this.add.container(screenWidth / 2, screenHeight - 60)
-      .setScrollFactor(0)
+    this._checkpointBtnContainer = this._pinToScreen(this.add.container(screenWidth / 2, screenHeight - 60))
       .setDepth(30)
       .setVisible(false);
     this._checkpointBtn = this.add.image(-50, 0, "GJ_GameSheet03", "GJ_checkpointBtn_001.png")
@@ -4387,7 +4422,7 @@ class UIScene extends Phaser.Scene {
         const centerX = screenWidth / 2;
         const bottomY = screenHeight - 60;
 
-        this._startPosGui = this.add.container(centerX, bottomY).setScrollFactor(0).setDepth(100);
+        this._startPosGui = this._pinToScreen(this.add.container(centerX, bottomY)).setDepth(100);
         this._startPosGui.setVisible(false);
 
         const leftArrow = this.add.image(-90, 0, "GJ_GameSheet03", "GJ_arrow_01_001.png")
@@ -4437,7 +4472,7 @@ class UIScene extends Phaser.Scene {
       const textureY = screenWidth / 2;
       const _0xf70e04 = 320;
       const _0x4eb71b = screenWidth - 40;
-      this._pauseContainer = this.add.container(0, 0).setScrollFactor(0).setDepth(100);
+      this._pauseContainer = this._overlayLayer(100);
 
       const _0x505665 = this.add.rectangle(textureY, _0xf70e04, screenWidth, screenHeight, 0, 75 / 255);
       _0x505665.setInteractive();
@@ -4607,7 +4642,7 @@ class UIScene extends Phaser.Scene {
         panelWidth = SETTINGS_LAYOUT.panelWidth,
         panelHeight = SETTINGS_LAYOUT.panelHeight;
 
-      this._settingsPopup = this.add.container(0, 0).setScrollFactor(0).setDepth(250);
+      this._settingsPopup = this._overlayLayer(250);
 
       const dim = this.add.rectangle(centerX, centerY, screenWidth, screenHeight, 0, 150 / 255).setInteractive();
       this._settingsPopup.add(dim);
@@ -5208,7 +5243,7 @@ class UIScene extends Phaser.Scene {
       const attempts = this._getLevelStat("Attempts", levelKey);
       const jumps = this._getLevelStat("Jumps", levelKey);
 
-      this._levelStatsPopup = this.add.container(0, 0).setScrollFactor(0).setDepth(700);
+      this._levelStatsPopup = this._overlayLayer(700);
       const dim = this.add.rectangle(centerX, centerY, screenWidth, screenHeight, 0, 150 / 255).setInteractive();
       this._levelStatsPopup.add(dim);
 
@@ -5270,7 +5305,7 @@ class UIScene extends Phaser.Scene {
       const centerY = 320;
       const panelWidth = 800;
       const panelHeight = 400;
-      this._macroPopup = this.add.container(0, 0).setScrollFactor(0).setDepth(250);
+      this._macroPopup = this._overlayLayer(250);
       const dim = this.add.rectangle(centerX, centerY, screenWidth, screenHeight, 0x000000, 150 / 255).setInteractive();
       this._macroPopup.add(dim);
 
@@ -5425,7 +5460,7 @@ class UIScene extends Phaser.Scene {
     const xPos = screenWidth / 2;
     const popupHeight = 320;
     const popupWidth = 336;
-    this._infoPopup = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
+    this._infoPopup = this._overlayLayer(1000);
     const background = this.add.rectangle(xPos, popupHeight, screenWidth, screenHeight, 0, 100 / 255);
     background.setInteractive();
     this._infoPopup.add(background);
@@ -5603,7 +5638,7 @@ class UIScene extends Phaser.Scene {
     const centerY = screenHeight / 2;
     const popupWidth = 475;
     const popupContentHeight = 230;
-    this._reqpopup = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
+    this._reqpopup = this._overlayLayer(1000);
 
     const background = this.add.rectangle(xPos, centerY, screenWidth, screenHeight, 0, 100 / 255).setInteractive();
     this._reqpopup.add(background);
@@ -5726,7 +5761,7 @@ class UIScene extends Phaser.Scene {
 
     const xPos = screenWidth / 2;
     const centerY = screenHeight / 2;
-    this.EditInfoText = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
+    this.EditInfoText = this._overlayLayer(1000);
 
     const background = this.add.rectangle(xPos, centerY, screenWidth, screenHeight, 0, 0.5).setInteractive();
     this.EditInfoText.add(background);
@@ -7873,7 +7908,7 @@ class UIScene extends Phaser.Scene {
   _buildStartPosPopup() {
   if (this._startPosPopup) return;
   const centerX = screenWidth / 2, centerY = 320, panelW = 720, panelH = 540;
-  this._startPosPopup = this.add.container(0, 0).setScrollFactor(0).setDepth(500);
+  this._startPosPopup = this._overlayLayer(500);
   const dim = this.add.rectangle(centerX, centerY, screenWidth * 2, screenHeight * 2, 0, 150 / 255).setInteractive();
   this._startPosPopup.add(dim);
   const inner = this.add.container(centerX, centerY);
@@ -8007,7 +8042,8 @@ class UIScene extends Phaser.Scene {
   const label = this._percentageLabel;
   if (!label) return;
   if (!this._gwProgressBar?.active) {
-    const bar = this.add.container(screenWidth / 2, 16).setDepth(100).setScrollFactor(0);
+    const bar = this.add.container(screenWidth / 2, 16);
+    this._hudLabels.add(bar);
     const frame = this.add.image(0, 0, "slidergroove2").setScale(0.5);
     const fill = this.add.tileSprite(-206, 0, 412, 16, "sliderBar2").setOrigin(0, 0.5);
     bar.add([fill, frame]);
@@ -8026,7 +8062,7 @@ class UIScene extends Phaser.Scene {
   if (this._keybindsPopup) return;
   window._kbSuspended = true;
   const centerX = screenWidth / 2, centerY = 320, panelW = 800, panelH = 560;
-  this._keybindsPopup = this.add.container(0, 0).setScrollFactor(0).setDepth(500);
+  this._keybindsPopup = this._overlayLayer(500);
   const dim = this.add.rectangle(centerX, centerY, screenWidth * 2, screenHeight * 2, 0, 150/255).setInteractive();
   dim.on("pointerdown", () => { if (typeof _srchBlur === "function") _srchBlur(); });
   this._keybindsPopup.add(dim);
@@ -8119,7 +8155,7 @@ class UIScene extends Phaser.Scene {
     const SUB_REMOVE_TEXT_X = -5;
     const SUB_REMOVE_TEXT_Y = -2;
     const SUB_REMOVE_SIZE = 46;
-    const sub = this.add.container(0, 0).setScrollFactor(0).setDepth(510);
+    const sub = this.add.container(0, 0).setDepth(510);
     this._keybindsPopup.add(sub);
     const subDim = this.add.rectangle(centerX, centerY, screenWidth * 2, screenHeight * 2, 0, 150/255).setInteractive();
     sub.add(subDim);
@@ -8195,7 +8231,8 @@ class UIScene extends Phaser.Scene {
   const listW = panelW - 60;
   const ROW_H = 72;
 
-  const maskGfx = this.add.graphics();
+  const maskGfx = this._pinToScreen(this.add.graphics());
+  this._keybindsPopup.once("destroy", () => maskGfx.destroy());
   maskGfx.fillStyle(0xffffff);
   maskGfx.fillRect(centerX - listW / 2, centerY + listTop, listW, listH);
   const maskGeom = maskGfx.createGeometryMask();

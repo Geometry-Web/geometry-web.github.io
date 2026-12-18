@@ -5,6 +5,7 @@ import { sheet, row, el, input, button, download, readLocal, storeLocal, run } f
 import { manager, state, entries, logos, watches, stopWatch, loadFiles, pickWatch, watchMod, canWatch, poll, forget } from './mod-loader.mjs?v=6'
 import { art, lettering } from './geode-art.mjs'
 import { webAdapter,ports } from './web-adapters.mjs?v=6'
+import { modDirectory, folderPackages } from './local-mods.mjs?v=5'
 export { adapter } from './mod-loader.mjs?v=6'
 
 function settings(box, m) {
@@ -172,6 +173,33 @@ export function geode(scene) {
     })
     picker.click()
   }
+  async function scanPackages(files) {
+    if (!p.root.open) return
+    if (!files.length) throw Error('No .geode packages found. Choose the geode/mods folder.')
+    await loadFiles(files,true)
+    afterLoad()
+  }
+  async function scanMods(note) {
+    const report=error=>{
+      if (error.name!=='AbortError') note.textContent=error.message
+    }
+    if (window.showDirectoryPicker) {
+      try {
+        const root=await window.showDirectoryPicker({id:'geode-mods',mode:'read'})
+        note.textContent='Reading packages…'
+        await scanPackages(await modDirectory(root))
+      } catch (error) { report(error) }
+      return
+    }
+    const picker=document.createElement('input')
+    picker.type='file'
+    picker.webkitdirectory=true
+    picker.onchange=()=>{
+      note.textContent='Reading packages…'
+      scanPackages(folderPackages(picker.files)).catch(report)
+    }
+    picker.click()
+  }
   const openConverter=()=>converter(scene,popup,afterLoad)
   function browserMods(){
     const panel=popup('Browser mods')
@@ -199,7 +227,9 @@ export function geode(scene) {
   }
   function importPanel() {
     const panel=popup('Load mods')
-    el(panel,'p','Browse online packs or choose files for an optional custom import.')
+    const note=el(panel,'p','Choose your geode/mods folder to import package details. Load a web version from View.')
+    note.setAttribute('role','status')
+    button(panel,'Scan mods',()=>scanMods(note))
     loadActions(panel)
     el(panel,'p','Custom load detects supported DLLs automatically. Add a matching webdashers.json for other mods. Windows code requires desktop Geode.')
     el(panel,'small','Hotload watches your chosen web pack while this tab is open.')
@@ -266,7 +296,7 @@ export function geode(scene) {
         render()
       },'ge-toggle')
       box.classList.toggle('ge-disabled',!active.enabled)
-    } else if (!m.remote && !available) el(actions,'small',m.dll?'DLL':'Native')
+    } else if (!m.remote) el(actions,'small',available?'Web ready':m.dll?'DLL':'Native')
     if(watches.has(m.id))el(thumb,'span','●','ge-watching').title='Watching'
     label(button(actions,'',details),'View')
     function details(){

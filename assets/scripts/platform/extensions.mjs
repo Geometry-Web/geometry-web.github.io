@@ -80,17 +80,29 @@ export function mod(m) {
   if (m.dependencies && typeof m.dependencies !== 'object') throw Error('Invalid dependencies')
   return m
 }
+// Geode orders a bare tag before its numbered variants and a final release
+// after all tags. "pr" is the short form of "prerelease".
+const tagRank = { alpha: 0, beta: 1, pr: 2, prerelease: 2 }
+function versionParts(version) {
+  if (typeof version !== 'string') return null
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|pr|prerelease)(?:\.(\d+))?)?$/.exec(version)
+  if (!match) return null
+  const [, major, minor, patch, tag, number] = match
+  const parts = [+major, +minor, +patch, tagRank[tag] ?? 3, number === undefined ? -1 : +number]
+  return parts.every(Number.isSafeInteger) ? parts : null
+}
 function matches(version, requirement) {
   if (!requirement || requirement === '*') return true
-  const rule = /^(>=|<=|>|<|=)?v?(\d+\.\d+\.\d+)$/.exec(requirement)
-  if (!rule || !/^v?\d+\.\d+\.\d+$/.test(version)) return null
-  const actual = version.replace(/^v/, '').split('.')
-  const diff =
-    rule[2]
-      .split('.')
-      .map((v, i) => actual[i] - v)
-      .find(Boolean) || 0
-  return { '>=': diff >= 0, '<=': diff <= 0, '>': diff > 0, '<': diff < 0, '=': diff === 0 }[rule[1] || '=']
+  if (typeof requirement !== 'string') return null
+  const prefix = /^(>=|<=|>|<|=)/.exec(requirement)?.[0] || ''
+  const actual = versionParts(version)
+  const target = versionParts(requirement.slice(prefix.length))
+  if (!actual || !target) return null
+  // Dependency constraints are restricted to one major version. Without
+  // an explicit operator, the manifest specifies the minimum version.
+  if (actual[0] !== target[0]) return false
+  const diff = actual.map((part, i) => part - target[i]).find(Boolean) || 0
+  return { '>=': diff >= 0, '<=': diff <= 0, '>': diff > 0, '<': diff < 0, '=': diff === 0 }[prefix || '>=']
 }
 export function checks(m, mods, os = 'win') {
   const version = typeof m.gd === 'string' ? m.gd : m.gd?.[os]
@@ -108,7 +120,8 @@ export function checks(m, mods, os = 'win') {
       issues.push('Unknown dependency format')
       continue
     }
-    if (['suggested', 'recommended'].includes(d.importance) || (d.platforms && !d.platforms.includes?.(os)))
+    if (d.required === false || ['suggested', 'recommended'].includes(d.importance) ||
+        (d.platforms && !d.platforms.includes?.(os)))
       continue
     const found = mods.find((x) => x.id === d.id)
     if (!found) issues.push('Missing ' + d.id)

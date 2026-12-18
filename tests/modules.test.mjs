@@ -16,6 +16,42 @@ test('Compatibility targets, optional dependencies and version checks', () => {
   assert.deepEqual(checks(m, [{ id: 'lib', version: 'v1.10.0' }]), [])
   assert.equal(checks(m, [{ id: 'lib', version: 'v1.0.0' }], 'mac').length, 2)
 })
+test('Geode skips optional dependencies in map and array manifests while enforcing required ones', () => {
+  const optional = { required: false, version: '>=v4.3.0' }
+  const required = { required: true, version: '>=v4.3.0' }
+  for (const dependencies of [
+    { helper: optional, library: required },
+    [{ id: 'helper', ...optional }, { id: 'library', ...required }],
+  ]) {
+    const manifest = { gd: { win: '2.2091' }, dependencies }
+    assert.deepEqual(checks(manifest, []), ['Missing library'])
+    assert.deepEqual(checks(manifest, [{ id: 'library', version: 'v4.2.0' }]), ['Version mismatch library >=v4.3.0'])
+    assert.deepEqual(checks(manifest, [{ id: 'library', version: 'v4.3.1' }]), [])
+  }
+})
+test('Geode dependency comparisons handle tags, numbers, minimum versions and major boundaries', () => {
+  const issues = (version, rule) => checks({ gd: '*', dependencies: { lib: rule } }, [{ id:'lib', version }])
+  for (const [version, rule] of [
+    ['v4.7.0-beta.1', '>=v4.7.0-alpha.4'],
+    ['4.7.0-beta.12', '>4.7.0-beta.2'],
+    ['v4.7.0-pr.1', '=4.7.0-prerelease.1'],
+    ['4.7.0', '>=v4.7.0-pr.7'],
+    ['4.7.0-alpha', '<4.7.0-alpha.1'],
+    ['4.7.1', 'v4.7.0-beta.3'],
+    ['4.8.0', '4.7.0'],
+    ['5.0.0', '*'],
+  ]) assert.deepEqual(issues(version, rule), [], version + ' satisfies ' + rule)
+  for (const [version, rule] of [
+    ['4.7.0-beta.2', '>=4.7.0-beta.12'],
+    ['4.7.0-beta.9', '4.7.0'],
+    ['v4.7.0-pr.1', '<=4.7.0-beta.3'],
+    ['4.8.0', '=4.7.0'],
+    ['5.0.0', '>=4.7.0'],
+    ['3.9.9', '<=4.7.0'],
+  ]) assert.deepEqual(issues(version, rule), ['Version mismatch lib ' + rule], version)
+  assert.deepEqual(issues('4.7.0', '^4.7.0'), ['Verify constraint lib ^4.7.0'])
+  assert.deepEqual(issues('unknown', '4.7.0'), ['Verify constraint lib 4.7.0'])
+})
 test('Declarative extensions enforce permissions and item IDs', () => {
   const p = {
     id: 'demo',

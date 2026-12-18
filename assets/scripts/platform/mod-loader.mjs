@@ -83,7 +83,7 @@ export async function importGroups(groups, {folder=false,watch=false}={}) {
         const parsed=await readInstallable(file,files)
         if (watch && !parsed.pack) throw Error('Hotload needs a web pack. Use Custom load for desktop DLLs.')
         if (parsed.list) for(const manifest of parsed.list) results.push({manifest})
-        if (parsed.manifest && !parsed.pack) results.push({...parsed,source})
+        if (parsed.manifest && (folder || !parsed.pack)) results.push({...parsed,source})
         if (parsed.pack && !folder) packs.push({pack:parsed.pack,source,stamp,sourceId:parsed.manifest?.id})
       } catch(e) { errors.push(source.name+' — '+e.message) }
     }
@@ -93,7 +93,10 @@ export async function importGroups(groups, {folder=false,watch=false}={}) {
       catch(e) { errors.push(e.message) }
     }
     if (errors.length) state.notice = results.length+' imported. '+errors[0]+(errors.length>1?' (+'+(errors.length-1)+' more)':'')
-    else if (!packs.length) state.notice = results.length+' mod'+(results.length===1?'':'s')+' imported. Desktop only. Add a matching web definition to run here.'
+    else if (!packs.length) {
+      const web=results.filter(({manifest:m})=>m.webdashers || webAdapter(m)).length
+      state.notice=results.length+' imported. '+(web ? web+' with web support. Select View to load.' : 'Desktop only. A web pack is required.')
+    }
   } finally { state.pending=false; notify() }
 }
 export function loadFile(file,handle) {

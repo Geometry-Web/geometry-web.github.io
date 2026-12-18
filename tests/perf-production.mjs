@@ -107,6 +107,52 @@ test('A level ID opens a result and starts the included copy when live services 
   assert.equal(await page.evaluate(() => !!_gameScene._newsPopup), false)
 })
 
+test('Tower Settings stays tappable with camera scroll, zoom and a scaled mobile canvas', async t => {
+  const {page,start,click}=await open(t,{hasTouch:true,viewport:{width:844,height:390}})
+  await start()
+  await page.waitForTimeout(550)
+  await page.evaluate(()=>{
+    window.currentlevel=window.allLevels[21]
+    _gameScene._openLevelSelect()
+    window.rightbuttoncallback()
+  })
+  await page.waitForTimeout(850)
+  await page.evaluate(()=>{WD.tower(_gameScene)})
+  await click('Enter The Tower')
+  await click('The Sewers')
+  await page.waitForFunction(()=>_gameScene._tower && !_gameScene._menuActive && !_gameScene._slideIn && _gameScene._state.onGround)
+  const view=await page.evaluate(()=>{
+    const s=_gameScene, c=s.cameras.main, rect=s.game.canvas.getBoundingClientRect()
+    return {left:rect.left,top:rect.top,width:rect.width,height:rect.height,
+      w:s.scale.gameSize.width,h:s.scale.gameSize.height,zoom:c.zoom,scroll:c.scrollY}
+  })
+  assert.ok(view.zoom !== 1 && Math.abs(view.scroll)>50)
+  const tap=async(x,y)=>page.touchscreen.tap(view.left+x*view.width/view.w,view.top+y*view.height/view.h)
+  const cx=view.w/2
+  await tap(view.w-30,30)
+  await page.waitForFunction(()=>_gameScene._paused)
+  await page.waitForFunction(()=>_gameScene.cameras.main.renderList.includes(_gameScene._pauseContainer))
+  await tap(view.w-80,80)
+  await page.waitForFunction(()=>!!_gameScene._settingsPopup)
+  await page.waitForTimeout(760)
+  await tap(cx-135,90) // Visual
+  await tap(cx-275,90) // Rebuild Gameplay
+  const before=await page.evaluate(()=>window.showPercentage)
+  await tap(cx-320,170)
+  await page.waitForFunction(old=>window.showPercentage!==old,before)
+  await tap(cx+335,90) // Keys
+  await page.waitForFunction(()=>!!_gameScene._keybindsPopup)
+  await page.waitForTimeout(750)
+  await tap(cx-390,50)
+  await page.waitForFunction(()=>!_gameScene._keybindsPopup)
+  await tap(cx-390,55)
+  await page.waitForFunction(()=>!_gameScene._settingsPopup)
+  assert.equal(await page.evaluate(()=>_gameScene._paused && !window._kbSuspended),true)
+  await tap(cx-80,390)
+  await page.waitForFunction(()=>!_gameScene._paused && !document.querySelector('.wd-tower-controls').hidden)
+  assert.equal(await page.evaluate(()=>_gameScene.cameras.main.zoom),view.zoom)
+})
+
 test('Missing BC3 fire sheet falls back to the original PNG', async t => {
   const {page, start} = await open(t, {serviceWorkers:'block'})
   let aborted = false

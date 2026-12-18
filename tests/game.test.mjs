@@ -600,6 +600,23 @@ test('Integrated Phaser workflows', async () => {
           level.commitSecretCoins()
           return [coins.length, JSON.parse(localStorage.getItem(level._secretCoinProgressKey()+'_slots'))]
         }),[3,[1]])
+        // Hit the screen positions, independently of the world's scroll.
+        // Each Tower camera has a different offset.
+        await p.mouse.click(1108,30)
+        await p.waitForFunction(()=>_gameScene._paused)
+        await p.waitForFunction(()=>_gameScene.cameras.main.renderList.includes(_gameScene._pauseContainer))
+        await p.mouse.click(1058,80)
+        await p.waitForFunction(()=>!!_gameScene._settingsPopup)
+        await p.waitForTimeout(720)
+        await p.keyboard.press('r')
+        await p.keyboard.press('p')
+        await p.keyboard.press('Space',{delay:110})
+        assert.deepEqual(await p.evaluate(()=>[_gameScene._paused,!!_gameScene._settingsPopup,
+          !!_gameScene._practicedMode.practiceMode]),[true,true,false])
+        await p.mouse.click(179,55)
+        await p.waitForFunction(()=>!_gameScene._settingsPopup)
+        await p.mouse.click(490,390)
+        await p.waitForFunction(()=>!_gameScene._paused)
         const [x,y] = await p.evaluate(()=>[_gameScene._playerWorldX,_gameScene._state.y])
         await p.keyboard.down(i===0?'d':'ArrowRight')
         await p.waitForFunction(start=>_gameScene._playerWorldX > start + 12,x)

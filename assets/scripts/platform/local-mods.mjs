@@ -52,6 +52,33 @@ export async function readMod(file, peers = new Map()) {
   return { manifest:mod(obj), pack:obj.webdashers }
 }
 
+// Resolve only the public package directory. Never walk the installation
+// recursively or inspect native libraries, saved games or configuration files.
+export async function modDirectory(root) {
+  let dir=root
+  try {
+    if (!/^mods$/i.test(dir.name)) {
+      if (!/^geode$/i.test(dir.name)) dir=await dir.getDirectoryHandle('geode')
+      dir=await dir.getDirectoryHandle('mods')
+    }
+  } catch (error) {
+    if (error.name !== 'NotFoundError') throw error
+    throw Error('Choose the Geometry Dash, geode or mods folder.')
+  }
+  const files=[]
+  for await (const handle of dir.values()) {
+    if (handle.kind==='file' && /\.geode$/i.test(handle.name)) files.push(handle)
+    if (files.length>512) throw Error('Scan up to 512 Geode packages at once.')
+  }
+  return files
+}
+
+// webkitdirectory includes every descendant in its FileList. Only pass the
+// packages directly inside mods to the reader, even if another root was picked.
+export function folderPackages(files) {
+  return Array.from(files).filter(f=>/^(?:[^/]+\/geode\/|geode\/)?mods\/[^/]+\.geode$/i.test(f.webkitRelativePath))
+}
+
 // Allow only known mod filenames. Do not open player saves, crash logs or config.
 const relevant = name => /\.(geode|dll)$/i.test(name) || /^(?:[\w.-]+\.)?(?:mod|webdashers)\.json$|^logo\.png$/i.test(name)
 export function groupFiles(files, folder = false) {

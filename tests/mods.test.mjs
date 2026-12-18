@@ -3,7 +3,24 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { File } from 'node:buffer'
-import { inspectDLL, groupFiles, sources, snapshot, readMod } from '../assets/scripts/platform/local-mods.mjs'
+import { inspectDLL, groupFiles, sources, snapshot, readMod, modDirectory, folderPackages } from '../assets/scripts/platform/local-mods.mjs'
+
+test('Folder scans only read .geode packages in geode/mods', async () => {
+  const pkg={name:'sample.mod.geode',kind:'file'}
+  const mods={name:'mods', async *values(){
+    yield pkg
+    yield {name:'ignore.dll',kind:'file'}
+    yield {name:'disabled.geode.disabled',kind:'file'}
+    yield {name:'archive.geode',kind:'directory'}
+  }}
+  const geode={name:'geode',getDirectoryHandle(name){assert.equal(name,'mods');return mods}}
+  const game={name:'Geometry Dash',getDirectoryHandle(name){assert.equal(name,'geode');return geode}}
+  for (const dir of [mods,geode,game]) assert.deepEqual(await modDirectory(dir),[pkg])
+  const paths=['mods/a.geode','geode/mods/b.GEODE','Geometry Dash/geode/mods/c.geode',
+    'mods/nested/d.geode','geode/logs/e.geode','mods/z.dll','mods/mod.json','config/user.json']
+  const files=paths.map(webkitRelativePath=>({webkitRelativePath}))
+  assert.deepEqual(folderPackages(files),files.slice(0,3))
+})
 
 test('Custom load pairs metadata with the matching DLL, independent of file order', async () => {
   const files=['one.mod.webdashers.json','two.mod.dll','one.mod.dll','two.mod.mod.json'].map(name=>new File(['{}'],name))

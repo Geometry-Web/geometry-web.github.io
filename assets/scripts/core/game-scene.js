@@ -747,13 +747,19 @@ class GameScene extends UIScene {
         this._pauseGame();
       }
     });
+    window.kbOnPress("pause", (event) => {
+      // Escape already has its own back/quit handler.
+      if (event.code === "Escape" || window.isEditor || this._pauseHasDialog() || this._menuExitTransitionActive) return;
+      if (this._paused) this._resumeGame();
+      else this._pauseGame();
+    });
     window.kbOnPress("restart", () => {
-      if (!this._menuActive && !this._slideIn && !this._levelWon && !this._menuActive) {
+      if (!this._menuActive && !this._slideIn && !this._levelWon && !this._pauseHasDialog() && !this._menuExitTransitionActive) {
         this._restartLevel();
       }
     });
     window.kbOnPress("practice", () => {
-      if (!this._menuActive && !this._slideIn) {
+      if (!this._menuActive && !this._slideIn && !this._paused && !this._levelWon) {
         const isPracticeMode = this._practicedMode.togglePracticeMode();
         if (this._checkpointBtnContainer) {
           this._checkpointBtnContainer.setVisible(isPracticeMode);
@@ -766,14 +772,14 @@ class GameScene extends UIScene {
       }
     });
     window.kbOnPress("saveCheckpoint", () => {
-      if (!this._menuActive && !this._slideIn && this._practicedMode.practiceMode) {
+      if (!this._menuActive && !this._slideIn && !this._paused && this._practicedMode.practiceMode) {
         const saved = this._practicedMode.saveCheckpoint(this._state, this._playerWorldX, this._cameraX, this);
         if (saved) {
         }
       }
     });
     window.kbOnPress("deleteCheckpoint", () => {
-      if (!this._menuActive && !this._slideIn && this._practicedMode.practiceMode) {
+      if (!this._menuActive && !this._slideIn && !this._paused && this._practicedMode.practiceMode) {
         const deleted = this._practicedMode.deleteLastCheckpoint();
       }
     });
@@ -786,7 +792,7 @@ class GameScene extends UIScene {
       this.changeStartPos(1);
     });
     window.kbOnPress("showHitboxes", () => {
-      if (this._menuActive || !this._player) return;
+      if (this._menuActive || !this._player || this._pauseHasDialog()) return;
       window.showHitboxes = !window.showHitboxes;
       if (!window.showHitboxes) {
         this._player._hitboxGraphics.clear();
@@ -796,7 +802,7 @@ class GameScene extends UIScene {
       if (this._saveSettings) this._saveSettings();
     });
     window.kbOnPress("noclip", () => {
-      if (this._menuActive || !this._player) return;
+      if (this._menuActive || !this._player || this._pauseHasDialog()) return;
       window.noClip = !window.noClip;
       if (this._noclipIndicator) this._noclipIndicator.setVisible(window.noClip);
       if (this._saveSettings) this._saveSettings();
@@ -1015,6 +1021,11 @@ class GameScene extends UIScene {
     if (this._glitterEmitter) {
       this._glitterEmitter.timeScale = timeScale;
     }
+  }
+  _pauseHasDialog() {
+    return !!(this._settingsPopup || this._keybindsPopup || this._startPosPopup ||
+      this._macroPopup || this._updateLogPopup || this._vaultOverlayObjects ||
+      this._secretVaultOverlayObjects || this.EditInfoText || this._reqpopup || this._infoPopup);
   }
   _pauseGame() {
     if (!this._paused && !this._menuActive && !this._slideIn && !this._levelWon) {
@@ -2357,12 +2368,14 @@ class GameScene extends UIScene {
       this._fpsFrames = 0;
     }
     if (this._paused) {
-      if (!this._updateLogPopup && window.kbIsDown("jump") && !this._spaceWasDown && !this._settingsPopup && !this._vaultOverlayObjects && !this._secretVaultOverlayObjects) {
-        this._spaceWasDown = true;
-        setTimeout(() => {
-          this._resumeGame();
-        }, 75);
+      const jump = window.kbIsDown("jump");
+      if (jump && !this._spaceWasDown && !this._pauseHasDialog()) {
+        const pause = this._pauseContainer;
+        this.time.delayedCall(75, () => {
+          if (this._pauseContainer === pause && !this._pauseHasDialog() && !this._menuExitTransitionActive) this._resumeGame();
+        });
       }
+      this._spaceWasDown = jump;
       this._deltaBuffer = 0;
       return;
     }
