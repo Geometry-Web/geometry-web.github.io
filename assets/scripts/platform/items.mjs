@@ -296,7 +296,7 @@ const help = {
   2899:'Use 1 to enable an option and -1 to turn it off. Leave unchanged options blank.',
   2900:'Rotate or flip the arrow in Edit mode. The tip sets travel and the base sets gravity. Use 1 for up, 2 for down, 3 for left or 4 for right. Enable Change channel to switch to the target channel.',
   2901:'Set the camera lead in tenths of a block. X applies during horizontal travel and Y during vertical travel.',
-  2904:'Layer-restricted shaders are skipped. Whole-screen shader effects need WebGL.',
+  2904:'WebGL can apply color effects to a layer range. Distortion and blur need the full screen.',
   3032:'Use the same animation ID on each frame and increase the frame index along the path.',
   3604:'Spawn a group on an event. For example, 69.70 listens for jump press and release.',
   3609:'Check the two block IDs once. Spawn the On group if they touch or the Off group otherwise.',

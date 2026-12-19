@@ -233,6 +233,100 @@ test('Dash takes the first wall turn, jumps away from the spikes and exits on ch
   assert.ok(Math.abs(run.turns[0][0]-4530)<4 && Math.abs(run.turns[1][1]-270)<4)
 })
 
+test('WebGL colors affect only the selected layers and release on reset', async t => {
+  const {page,start} = await open(t, {serviceWorkers:'block'})
+  await start()
+  const result = await page.evaluate(async () => {
+    const scene = _gameScene, renderer = scene.game.renderer
+    const probe = x => scene.add.image(x,128,'__WHITE').setTint(0x2060b0).setDisplaySize(64,64).setDepth(5000)
+    const back = probe(80), icon = probe(160), front = probe(240), hud = probe(320)
+    back._wdZLayer = 3
+    front._wdZLayer = 5
+    const owner = Object.create(scene)
+    owner._player = { _allLayers:[{sprite:icon}] }
+    const level = { _scene:owner, _sections:[[back,front]], _visMinSec:0, _visMaxSec:0 }
+    const fire = (effectId,raw) => WD.runEffect(level,{effectId,raw})
+    async function sample() {
+      const image = await new Promise(resolve=>renderer.snapshot(resolve))
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.canvas.width = image.width
+      ctx.canvas.height = image.height
+      ctx.drawImage(image,0,0)
+      return [80,160,240,320].map(x=>Array.from(ctx.getImageData(x,128,1,1).data).slice(0,3))
+    }
+    const normal = await sample()
+    fire(2904,{196:8,197:8})
+    fire(2921,{176:1})
+    const inverted = await sample()
+    fire(2904,{196:7,197:8})
+    fire(2919,{176:1})
+    const grey = await sample()
+    fire(2904,{196:9,197:9})
+    fire(2923,{176:0,175:1,191:1})
+    const gain = await sample()
+    fire(2904,{192:1})
+    const reset = await sample()
+    return {normal,inverted,grey,gain,reset,style:scene.game.canvas.style.filter,disposed:!level._wdLayerColors}
+  })
+  const base = [32,96,176], gray = [88,88,88]
+  assert.deepEqual(result.normal,[base,base,base,base])
+  assert.deepEqual(result.inverted,[base,[223,159,79],base,base])
+  assert.deepEqual(result.grey,[gray,gray,base,base])
+  assert.deepEqual(result.gain,[base,base,[0,96,176],base])
+  assert.deepEqual(result.reset,result.normal)
+  assert.equal(result.style,'')
+  assert.ok(result.disposed)
+})
+
+test('dual Arrow checkpoint restores wall position and music independently of X travel', async t => {
+  const {page,start} = await open(t, {serviceWorkers:'block'})
+  await start()
+  await page.waitForTimeout(550)
+  await page.evaluate(async () => {
+    const scene = _gameScene, key = 'level_1'
+    if (!scene.cache.text.exists(key)) {
+      const data = await (await fetch('assets/levels/1.txt')).text()
+      scene.cache.text.add(key, data.trim())
+    }
+    window.currentlevel = allLevels.find(row => row[2] === key)
+    scene.game.registry.set('autoStartGame',true)
+    scene.scene.restart()
+  })
+  await page.waitForFunction(()=>!_gameScene._menuActive && !_gameScene._wdBuilding &&
+    !_gameScene._slideIn && _gameScene._playerWorldX>20 && window.currentlevel[2]==='level_1')
+  const result = await page.evaluate(() => {
+    const s = _gameScene, l = s._level
+    window.practiceMusicSync = true
+    s._practicedMode.practiceMode = true
+    s._enableDualMode()
+    s._state.isDead = false
+    s._state2.isDead = false
+    WD.runEffect(l,{effectId:2900,raw:{166:3,167:1}})
+    s._arrowDualX = s._playerWorldX + 240
+    s._state2.y = s._state.y
+    s._state.isBall = s._state2.isBall = true
+    const apart = s._areDualBallsOverlapping()
+    s._state.isBall = s._state2.isBall = false
+    const expected = s._arrowDualX
+    window.settingsMap.kA13 = 1.25
+    s._audio._songClock = 9.375
+    s._practicedMode.saveCheckpoint(s._state, s._playerWorldX, s._cameraX, s)
+    s._arrowDualX = 0
+    s._audio._songClock = 0
+    s._respawnFromCheckpoint()
+    const restored = s._arrowDualX
+    const position = s._audio._songClock
+    const vertical = l._wdEffects.motion.vertical
+    s._disableDualMode()
+    return { apart, expected, restored, position, vertical, cleared:s._arrowDualX }
+  })
+  assert.equal(result.apart,false)
+  assert.equal(result.restored,result.expected)
+  assert.equal(result.position,9.375)
+  assert.equal(result.vertical,true)
+  assert.equal(result.cleared,null)
+})
+
 test('Missing BC3 fire sheet falls back to the original PNG', async t => {
   const {page, start} = await open(t, {serviceWorkers:'block'})
   let aborted = false

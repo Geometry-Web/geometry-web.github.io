@@ -73,6 +73,23 @@ function cached(url, request) {
   return task
 }
 
+// Prefer new releases. If the host stalls or returns a temporary error,
+// a returning player can use the last saved entry without waiting for a
+// browser timeout. A cold cache must still wait for the original request.
+async function navigate(request) {
+  const network = fetch(request)
+  let timer
+  const deadline = new Promise(resolve => { timer = setTimeout(resolve, 2500) })
+  const early = await Promise.race([network.catch(() => null), deadline])
+  clearTimeout(timer)
+  if (!early || early.status === 408 || early.status >= 500) {
+    const fallback = await cache().then(c => c.match(home)).catch(() => null)
+    if (fallback) return { response: fallback }
+  }
+  const response = early || await network
+  return { response, saved: storeResponse(home, response.clone()) }
+}
+
 self.addEventListener('install', event => {
   // Keep an offline entry point for this release. Let an older release stay
   // active until its tabs close, so an open editor never changes underneath it.
@@ -92,9 +109,9 @@ self.addEventListener('fetch', event => {
   const request = event.request
   if (request.method !== 'GET' || request.headers.has('range') || request.headers.has('authorization')) return
   if (request.mode === 'navigate' && [home,root.href].includes(request.url.split('?')[0])) {
-    const response = fetch(request)
-    event.waitUntil(response.then(r => storeResponse(home, r.clone())).catch(() => {}))
-    event.respondWith(response.catch(() => cache().then(c => c.match(home))))
+    const task = navigate(request)
+    event.waitUntil(task.then(entry => entry.saved).catch(() => {}))
+    event.respondWith(task.then(entry => entry.response))
     return
   }
   const url = assetURL(request.url)

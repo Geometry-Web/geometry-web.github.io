@@ -968,6 +968,7 @@ window.LevelObject = class LevelObject {
     this._spawnTriggerIdx = 0;
     this._activeSpawnDelays = [];
     this._spawnClock = 0;
+    this._spawnSequence = 0;
     this._spawnGroups = null;
     this._spawnedColumns = new Set();
     this._colorChannelSprites = {};
@@ -1410,12 +1411,39 @@ window.LevelObject = class LevelObject {
   }
 
   saveTimeWarpState() {
-    return { effects: this._wdEffects && structuredClone(this._wdEffects), zoom:this._scene.cameras.main.zoom, zoomStep:this._zoomStep && {...this._zoomStep}, value: this._timeWarp, index: this._timeWarpTriggerIdx, touched: [...this._timeWarpTouchActivated] };
+    const effects = this._wdEffects && structuredClone(this._wdEffects);
+    // A channel timeline remembers which actions fired, so the ordinary
+    // X-based replay cannot rebuild their toggles or pending Spawn columns.
+    // Store only the cursor and template inputs, never Phaser callbacks.
+    const channels = effects?.arrowTimeline && {
+      disabled: Object.keys(this._groupToggledOff || {}).filter(id => this._groupToggledOff[id]),
+      clock: this._spawnClock,
+      sequence: this._spawnSequence,
+      pending: this._activeSpawnDelays?.map(({targetGroup, start, next, ordered, remap, sequence}) =>
+        ({targetGroup, start, next, ordered, remap, sequence})),
+      touched: [...(this._touchSpawnTriggerActivated || EMPTY_TRIGGER_LIST)],
+    };
+    return { effects, channels, zoom:this._scene.cameras.main.zoom, zoomStep:this._zoomStep && {...this._zoomStep}, value: this._timeWarp, index: this._timeWarpTriggerIdx, touched: [...this._timeWarpTouchActivated] };
   }
 
   restoreTimeWarpState(saved, playerX) {
     if (!saved) { this.checkTimeWarpTriggers(playerX); return; }
     this._timeWarp = saved.value;
+    if (saved.channels) {
+      for (const id of saved.channels.disabled) this._executeToggleTrigger({targetGroup: +id, activate: false});
+      this._spawnClock = saved.channels.clock ?? 0;
+      this._spawnSequence = saved.channels.sequence ?? 0;
+      this._activeSpawnDelays = [];
+      for (const item of saved.channels.pending || EMPTY_TRIGGER_LIST) {
+        const group = this._getSpawnGroup(item.targetGroup);
+        if (!group) continue;
+        const template = item.ordered ? this._orderedSpawnColumns(group) : group.simultaneous;
+        const columns = this._spawnInstance(template, item.remap);
+        if (item.next < columns.length) this._activeSpawnDelays.push({...item, columns});
+      }
+      this._touchSpawnTriggerActivated = new Set(saved.channels.touched);
+      this._restoreMultiContacts(this._spawnTriggers, this._touchSpawnTriggerActivated);
+    }
     if (saved.effects) {
       this._wdEffects = structuredClone(saved.effects);
       WD.stepEffects(this, 0, true);
@@ -1425,6 +1453,15 @@ window.LevelObject = class LevelObject {
     this._scene.cameras.main.setZoom(saved.zoom||1);
     this._timeWarpTriggerIdx = saved.index;
     this._timeWarpTouchActivated = new Set(saved.touched);
+    this._restoreMultiContacts(this._timeWarpTriggers, this._timeWarpTouchActivated);
+  }
+
+  _restoreMultiContacts(triggers, fired) {
+    // Keep held touches suppressed until the player leaves the zone.
+    if (!fired.size) return;
+    for (const trig of triggers) {
+      if (trig.multiTouch && fired.has(trig.uid)) this._multiContacts.set(trig.uid, {trig, fired});
+    }
   }
 
   fastForwardTriggers(targetX, colorManager) {
@@ -2721,6 +2758,7 @@ window.LevelObject = class LevelObject {
     textSprite._eeOrigWorldX = worldX;
     textSprite._eeOrigBaseY = worldY;
     textSprite._eeZDepth = zDepth;
+    textSprite._wdZLayer = zLayer;
     textSprite._eeOrigAlpha = 1;
     textSprite._eeTextObject = true;
     textSprite._eeObjectId = linkedObjectId;
@@ -3302,6 +3340,8 @@ window.LevelObject = class LevelObject {
   const registerObjectSprite = (spr) => {
     if (!spr) return;
     spr._eeObjectId = linkedObjectId;
+    // Z order and blending can change depth without changing shader layers.
+    spr._wdZLayer = +(levelObj.zLayer || objectDef.default_z_layer || 0);
     this._applyHideFlag(spr,levelObj);
     if (invisibleBlockEntry) {
       spr._eeInvisibleBlockEntry = invisibleBlockEntry;
@@ -4558,11 +4598,12 @@ window.LevelObject = class LevelObject {
     // Check even after a teleport out of the indexed cell. A dual pair
     // shares the contact until both players have left the sensor.
     if (!this._multiContacts?.size) return;
+    const x2 = this._scene?._arrowDualX ?? x;
     for (const [id, contact] of this._multiContacts) {
       const {trig, fired} = contact;
       if (this._matchesTouchChannel(trig) && !this._isTriggerToggledOff(trig) &&
           (this._insideTouch(trig,x,y,this._scene?._state?.isMini) ||
-           this._insideTouch(trig,x,y2,this._scene?._state2?.isMini))) continue;
+           this._insideTouch(trig,x2,y2,this._scene?._state2?.isMini))) continue;
       fired.delete(id);
       this._multiContacts.delete(id);
     }
@@ -4576,13 +4617,17 @@ window.LevelObject = class LevelObject {
   _scanTouch(list, x, y, fired, run, manager, y2 = null) {
     if (!list?.length) return;
     const scene = this._scene;
-    const secondary = scene?._isDual && y === scene._state2?.y && y !== scene._state?.y;
+    // Combined scans keep source order. Some trigger types call once per
+    // player, whose Y may be identical while travelling vertically.
+    const x2 = y2 == null ? x : scene?._arrowDualX ?? x;
+    const secondary = y2 == null && scene?._isDual && y === scene._state2?.y &&
+      (y !== scene._state?.y || (x === scene._arrowDualX && x !== scene._playerWorldX));
     const mini = secondary ? scene._state2.isMini : scene?._state?.isMini;
-    for (const trig of this._nearTrigs(list, x, 60)) {
+    for (const trig of this._nearTrigs(list, x, 60, x2)) {
       if (!trig?.touchTriggered || trig.spawnTriggered || !this._matchesTouchChannel(trig)) continue;
       const uid = trig.uid ?? trig;
       if (fired.has(uid) || this._isTriggerToggledOff(trig) || !this._isTriggerSaveObjectLive(trig.uid)) continue;
-      if (!this._insideTouch(trig, x, y, mini) && !this._insideTouch(trig, x, y2, scene?._state2?.isMini)) continue;
+      if (!this._insideTouch(trig, x, y, mini) && !this._insideTouch(trig, x2, y2, scene?._state2?.isMini)) continue;
       fired.add(uid);
       if (trig.multiTouch) (this._multiContacts ||= new Map()).set(uid, {trig, fired});
       run.call(this, trig, manager);
@@ -4609,7 +4654,7 @@ window.LevelObject = class LevelObject {
     this._scanTouch(this._collisionTriggers,x,y,this._touchCollisionActivated ||= new Set(),this._armCollisionTrigger,null,y2);
   }
 
-  _nearTrigs(list, x, half) {
+  _nearTrigs(list, x, half, x2 = x) {
     if (!list.length || window.isEditor || !Number.isFinite(x) || !Number.isFinite(half) || half < 0) return list;
     const indexes = this._dashTouchIndex || (this._dashTouchIndex = new WeakMap());
     let index = indexes.get(list);
@@ -4636,9 +4681,10 @@ window.LevelObject = class LevelObject {
     }
     if (!index.entries.length && !index.moving.length) return index.candidates;
     half += index.padding;
-    const cell = Math.floor(x / 128);
-    if (index.cell === cell && index.half === half) return index.candidates;
-    const left = cell * 128 - half, right = (cell + 1) * 128 + half;
+    const cell = Math.floor(Math.min(x, x2) / 128);
+    const lastCell = Math.floor(Math.max(x, x2) / 128);
+    if (index.cell === cell && index.lastCell === lastCell && index.half === half) return index.candidates;
+    const left = cell * 128 - half, right = (lastCell + 1) * 128 + half;
     const entries = index.entries;
     let lo = 0, hi = entries.length;
     while (lo < hi) {
@@ -4655,7 +4701,7 @@ window.LevelObject = class LevelObject {
       selected.sort((a,b) => a.order-b.order);
       for (const e of selected) candidates.push(e.t);
     }
-    index.cell = cell; index.half = half;
+    index.cell = cell; index.lastCell = lastCell; index.half = half;
     return candidates;
   }
 
@@ -6091,7 +6137,24 @@ window.LevelObject = class LevelObject {
     for (const pending of this._activeSpawnDelays) {
       if (pending.columns === columns && !pending.next && Math.abs(pending.start - start) < 1e-6) return;
     }
-    this._activeSpawnDelays.push({ targetGroup, columns, start, next: 0 });
+    this._scheduleSpawn({ targetGroup, columns, start, next: 0, ordered: !!trig.spawnOrdered, remap, sequence: this._spawnSequence++ });
+  }
+
+  _scheduleSpawn(item) {
+    // Earliest due time at the tail. Each ordered sequence retains its
+    // original tie priority when its next column re-enters the queue.
+    // A tick that has nothing due need only inspect the last entry.
+    const pending = this._activeSpawnDelays;
+    const due = item.start + item.columns[item.next].offset;
+    let lo = 0, hi = pending.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const other = pending[mid];
+      const otherDue = other.start + other.columns[other.next].offset;
+      if (otherDue > due || (otherDue === due && other.sequence > item.sequence)) lo = mid + 1;
+      else hi = mid;
+    }
+    pending.splice(lo, 0, item);
   }
 
   checkSpawnTriggers(playerX) {
@@ -6149,6 +6212,11 @@ window.LevelObject = class LevelObject {
     return channels;
   }
 
+  _arrowCursorKey() {
+    const motion = this._wdEffects?.motion;
+    return (motion?.channel || 0) * 4 + (motion?.vertical ? 2 : 0) + (motion?.reversed ? 1 : 0);
+  }
+
   stepArrowChannels(playerX, playerY, colorManager) {
     const channels = this._arrowChannels ??= this._indexArrowChannels();
     if (!channels) return false;
@@ -6166,10 +6234,10 @@ window.LevelObject = class LevelObject {
       const position = vertical ? playerY : playerX;
       if (!Number.isFinite(position)) break;
       const sign = reverse ? -1 : 1;
-      const order = (vertical ? 2 : 0) + (reverse ? 1 : 0);
+      const key = this._arrowCursorKey();
+      const order = key % 4;
       const actions = lane.orders[order] ??= lane.actions.slice().sort((a, b) =>
         sign * (a.trig[axis] - b.trig[axis]) || a.trig.uid - b.trig.uid);
-      const key = channel * 4 + order;
       let i = timeline.cursors.get(key) || 0;
       if (i >= actions.length || sign * (actions[i].trig[axis] - position) > 0) break;
       // Dispatch the entire crossed column (or row) before changing direction.
@@ -6259,24 +6327,34 @@ window.LevelObject = class LevelObject {
     this._spawnClock += dt;
     const pending = this._activeSpawnDelays;
     if (!pending.length) return;
-    // A zero-delay cycle can revisit a column in the same physics tick.
-    // Dispatch it once. Positive-delay repeats keep their original time base.
-    this._spawnedColumns.clear();
-    let i = 0;
-    while (i < pending.length && this._spawnedColumns.size < 256) {
-      const item = pending[i];
+    // Dedupe zero-delay cycles at the same instant. A later repetition can
+    // fall within this tick, especially at high speed or after a slow frame.
+    let lastDue = null;
+    for (let budget = 256; pending.length && budget > 0;) {
+      const item = pending[pending.length - 1];
       const column = item.columns[item.next];
       const due = item.start + column.offset;
-      if (due > this._spawnClock + 1e-9) {
-        i++;
-        continue;
+      if (due > this._spawnClock + 1e-9) break;
+      pending.pop();
+      if (++item.next < item.columns.length) this._scheduleSpawn(item);
+      if (due !== lastDue) {
+        this._spawnedColumns.clear();
+        lastDue = due;
       }
-      if (++item.next === item.columns.length) pending.splice(i, 1);
       if (this._spawnedColumns.has(column)) continue;
+      // Duplicates in a zero-delay cycle must not exhaust the dispatch
+      // budget and start the same cycle again on the next tick.
+      budget--;
       this._spawnedColumns.add(column);
       this._spawnDue = due;
       try {
+        const previous = this._arrowChannels && this._arrowCursorKey();
         this._activateSpawnedGroup(item.targetGroup, colorManager, column);
+        // A second delayed turn may switch back before the next physics
+        // step. Run the first turn's channel while its due time is current.
+        if (this._arrowChannels && previous !== this._arrowCursorKey()) {
+          this.stepArrowChannels(this._scene._playerWorldX, this._scene._state.y, colorManager);
+        }
       } finally {
         this._spawnDue = null;
       }
@@ -6287,6 +6365,7 @@ window.LevelObject = class LevelObject {
     this._spawnTriggerIdx = 0;
     this._activeSpawnDelays = [];
     this._spawnClock = 0;
+    this._spawnSequence = 0;
     this._spawnedColumns.clear();
     this._spawnRemap = null;
     this._spawnInstances = null;
@@ -7182,17 +7261,18 @@ window.LevelObject = class LevelObject {
       for (const block of targets) {
         if (block.blockId !== idB || !this._isCollisionBlockEnabled(block)) continue;
         this._getCombinedGroupOffset(block, scratch);
-        const dx = Math.abs(scene._playerWorldX - block.x - scratch.x);
+        const x = block.x + scratch.x;
         const y = block.y - scratch.y;
         const halfX = block.halfX ?? block.half;
         const halfY = block.halfY ?? block.half;
         if (first && !first.isDead) {
           const half = first.isMini ? 18 : 29;
-          if (dx < halfX + half && Math.abs(first.y - y) < halfY + half) return true;
+          if (Math.abs(scene._playerWorldX - x) < halfX + half && Math.abs(first.y - y) < halfY + half) return true;
         }
         if (second && !second.isDead) {
           const half = second.isMini ? 18 : 29;
-          if (dx < halfX + half && Math.abs(second.y - y) < halfY + half) return true;
+          const x2 = scene._arrowDualX ?? scene._playerWorldX;
+          if (Math.abs(x2 - x) < halfX + half && Math.abs(second.y - y) < halfY + half) return true;
         }
       }
       return false;

@@ -607,10 +607,10 @@ class LevelEditor {
   _drawEditorPlaytestTrailPoint() {
     if (!this._editorPlaytestActive || !this._player) return;
 
-    const drawPointForState = (state, lastKey, color) => {
+    const drawPointForState = (state, x, lastKey, color) => {
         if (!state || state.isDead) return;
         const point = {
-            x: this._playerWorldX,
+            x,
             y: b(state.y), held: window.kbIsDown("jump") || this.input.activePointer.isDown
         };
 
@@ -633,9 +633,9 @@ class LevelEditor {
         this[lastKey] = point;
     };
 
-    drawPointForState(this._state, "_editorPlaytestLastTrailPoint", 0x00ff00);
+    drawPointForState(this._state, this._playerWorldX, "_editorPlaytestLastTrailPoint", 0x00ff00);
     if (this._isDual && this._state2 && !this._state2.isDead) {
-        drawPointForState(this._state2, "_editorPlaytestLastTrailPoint2", 0x00ffff);
+        drawPointForState(this._state2, this._arrowDualX ?? this._playerWorldX, "_editorPlaytestLastTrailPoint2", 0x00ffff);
     } else {
         this._editorPlaytestLastTrailPoint2 = null;
     }
@@ -892,7 +892,8 @@ class LevelEditor {
     if (!this._editorPlaytestActive || !this._player || this._state.isDead) return;
 
     const zoom = this._editorZoom || 1;
-    const playerScreenX = (this._playerWorldX * zoom) - this._cameraX;
+    const playerScreenX = this._getMirrorXOffset(this._playerWorldX * zoom - this._cameraX);
+    const playerScreenX2 = this._isDual ? this._getMirrorXOffset((this._arrowDualX ?? this._playerWorldX) * zoom - this._cameraX) : playerScreenX;
     const playerScreenY = (b(this._state.y) * zoom) - this._cameraY;
     const playerScreenYCameraOffset = (b(this._state.y) * (zoom - 1)) - this._cameraY;
 
@@ -900,7 +901,7 @@ class LevelEditor {
         this._cameraX,
         playerScreenYCameraOffset,
         deltaSeconds,
-        this._getMirrorXOffset(playerScreenX)
+        playerScreenX
     );
 
     if (this._isDual && this._player2 && !this._state2.isDead) {
@@ -908,36 +909,36 @@ class LevelEditor {
             this._cameraX,
             (b(this._state2.y) * (zoom - 1)) - this._cameraY,
             deltaSeconds,
-            this._getMirrorXOffset((this._arrowDualX ?? this._playerWorldX) * zoom - this._cameraX)
+            playerScreenX2
         );
     }
 
     if (zoom !== 1) {
-        const scalePlayer = (player, anchorY) => {
+        const scalePlayer = (player, anchorX, anchorY) => {
             for (const layer of (player?._allLayers || [])) {
                 if (!layer?.sprite) continue;
-                layer.sprite.x = playerScreenX + ((layer.sprite.x - playerScreenX) * zoom);
+                layer.sprite.x = anchorX + ((layer.sprite.x - anchorX) * zoom);
                 layer.sprite.y = anchorY + ((layer.sprite.y - anchorY) * zoom);
                 layer.sprite.scaleX *= zoom;
                 layer.sprite.scaleY *= zoom;
             }
             for (const flame of player?._swingFlames || []) {
-                flame.x = playerScreenX + (flame.x - playerScreenX) * zoom;
+                flame.x = anchorX + (flame.x - anchorX) * zoom;
                 flame.y = anchorY + (flame.y - anchorY) * zoom;
                 flame.scaleX *= zoom;
                 flame.scaleY *= zoom;
             }
             if (player?._dashAnimationSprite) {
-                player._dashAnimationSprite.x = playerScreenX + ((player._dashAnimationSprite.x - playerScreenX) * zoom);
+                player._dashAnimationSprite.x = anchorX + ((player._dashAnimationSprite.x - anchorX) * zoom);
                 player._dashAnimationSprite.y = anchorY + ((player._dashAnimationSprite.y - anchorY) * zoom);
                 player._dashAnimationSprite.scaleX *= zoom;
                 player._dashAnimationSprite.scaleY *= zoom;
             }
         };
 
-        scalePlayer(this._player, playerScreenY);
+        scalePlayer(this._player, playerScreenX, playerScreenY);
         if (this._isDual && this._player2 && !this._state2.isDead) {
-            scalePlayer(this._player2, (b(this._state2.y) * zoom) - this._cameraY);
+            scalePlayer(this._player2, playerScreenX2, (b(this._state2.y) * zoom) - this._cameraY);
         }
     }
   }
@@ -1362,7 +1363,8 @@ class LevelEditor {
 
     this._audio.update(deltaTime / 1000);
     // Match game-scene's clock for zoom, effects and timers. Audio stays in real time.
-    deltaTime *= this._level._timeWarp;
+    const timeWarp = this._level._timeWarp;
+    deltaTime *= timeWarp;
     this._level.stepCameraZoom(deltaTime / 1000);
     this._state.mirrored = false;
     this._state2.mirrored = false;
@@ -1371,6 +1373,7 @@ class LevelEditor {
     this._level.updateEndPortalY(-this._cameraY, this._state.isFlying || this._state.isWave || this._state.isUfo || this._state.isSwing);
 
     let quantizedDelta = this._quantizeDelta(deltaTime);
+    this._audio.syncGameplay(quantizedDelta / (60 * timeWarp));
     let subSteps = quantizedDelta > 0 ? Math.max(1, Math.round(quantizedDelta * 4)) : 0;
     if (subSteps > 60) subSteps = 60;
 
@@ -1490,19 +1493,17 @@ class LevelEditor {
                 }
             }
 
-            if (!this._player._hitboxTrail) this._player._hitboxTrail = [];
-            if (!this._state.isDead) {
-                const trailSize = this._state.isMini ? 18 : 30;
-                this._player._hitboxTrail.push({ x: this._playerWorldX, y: this._state.y, rotation: this._player._worldRotation(), size: trailSize, isWave: this._state.isWave });
-                if (this._player._hitboxTrail.length > 180) this._player._hitboxTrail.shift();
-            }
-            if (this._isDual && !this._state2.isDead) {
-                if (!this._player2._hitboxTrail) this._player2._hitboxTrail = [];
-                const trailSize2 = this._state2.isMini ? 18 : 30;
-                this._player2._hitboxTrail.push({ x: this._arrowDualX ?? this._playerWorldX, y: this._state2.y, rotation: this._player2._worldRotation(), size: trailSize2, isWave: this._state2.isWave });
-                if (this._player2._hitboxTrail.length > 180) this._player2._hitboxTrail.shift();
-            }
             const playerX = this._playerWorldX;
+            // A vertical Arrow allows the two icons to move independently on X.
+            const playerX2 = this._arrowDualX ?? playerX;
+            if (window.showHitboxTrail) {
+                this._pushHitboxTrail(this._player._hitboxTrail ??= [], playerX, this._state.y,
+                    this._player._worldRotation(), this._state.isMini ? 18 : 30, this._state.isWave);
+                if (this._isDual && !this._state2.isDead) {
+                    this._pushHitboxTrail(this._player2._hitboxTrail ??= [], playerX2, this._state2.y,
+                        this._player2._worldRotation(), this._state2.isMini ? 18 : 30, this._state2.isWave);
+                }
+            }
             const applyColorTrigger = (colorTrigger) => {
                 this._colorManager.triggerColor(colorTrigger.index, colorTrigger.color, colorTrigger.duration, colorTrigger.copy, colorTrigger.opacity);
                 this._level.setChannelBlending?.(colorTrigger.index, !!colorTrigger.blending);
@@ -1520,7 +1521,7 @@ class LevelEditor {
                     applyColorTrigger(colorTrigger);
                 }
                 if (this._isDual && !this._state2.isDead) {
-                    for (let colorTrigger of this._level.checkTouchColorTriggers(playerX, this._state2.y)) {
+                    for (let colorTrigger of this._level.checkTouchColorTriggers(playerX2, this._state2.y)) {
                         applyColorTrigger(colorTrigger);
                     }
                 }
@@ -1532,13 +1533,13 @@ class LevelEditor {
             if (this._level.checkTouchSpawnTriggers) {
                 this._level.checkTouchSpawnTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchSpawnTriggers(playerX, this._state2.y);
+                    this._level.checkTouchSpawnTriggers(playerX2, this._state2.y);
                 }
             }
             if (this._level.checkTouchMoveTriggers) {
                 this._level.checkTouchMoveTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchMoveTriggers(playerX, this._state2.y);
+                    this._level.checkTouchMoveTriggers(playerX2, this._state2.y);
                 }
             }
             this._level.beginGroupTransformBatch();
@@ -1548,7 +1549,7 @@ class LevelEditor {
             if (this._level.checkTouchAlphaTriggers) {
                 this._level.checkTouchAlphaTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchAlphaTriggers(playerX, this._state2.y);
+                    this._level.checkTouchAlphaTriggers(playerX2, this._state2.y);
                 }
             }
             this._level.stepAlphaTriggers(subStepDelta / 60);
@@ -1560,14 +1561,14 @@ class LevelEditor {
             if (this._level.checkTouchStopTriggers) {
                 this._level.checkTouchStopTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchStopTriggers(playerX, this._state2.y);
+                    this._level.checkTouchStopTriggers(playerX2, this._state2.y);
                 }
             }
             this._level.checkFollowPlayerYTriggers?.(playerX);
             if (this._level.checkTouchFollowPlayerYTriggers) {
                 this._level.checkTouchFollowPlayerYTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchFollowPlayerYTriggers(playerX, this._state2.y);
+                    this._level.checkTouchFollowPlayerYTriggers(playerX2, this._state2.y);
                 }
             }
             this._level.stepFollowPlayerYTriggers?.(subStepDelta / 60);
@@ -1575,7 +1576,7 @@ class LevelEditor {
             if (this._level.checkTouchFollowTriggers) {
                 this._level.checkTouchFollowTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchFollowTriggers(playerX, this._state2.y);
+                    this._level.checkTouchFollowTriggers(playerX2, this._state2.y);
                 }
             }
             this._level.stepFollowTriggers?.(subStepDelta / 60);
@@ -1585,39 +1586,39 @@ class LevelEditor {
             if (this._level.checkTouchAnimationTriggers) {
                 this._level.checkTouchAnimationTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchAnimationTriggers(playerX, this._state2.y);
+                    this._level.checkTouchAnimationTriggers(playerX2, this._state2.y);
                 }
             }
             if (this._level.checkTouchToggleTriggers) {
                 this._level.checkTouchToggleTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchToggleTriggers(playerX, this._state2.y);
+                    this._level.checkTouchToggleTriggers(playerX2, this._state2.y);
                 }
             }
             this._level.checkShakeTriggers?.(playerX);
             this._level.checkPlayerVisibilityTriggers?.(playerX);
             this._level.checkTouchPlayerVisibilityTriggers?.(playerX, this._state.y);
-            if (this._isDual && !this._state2.isDead) this._level.checkTouchPlayerVisibilityTriggers?.(playerX, this._state2.y);
+            if (this._isDual && !this._state2.isDead) this._level.checkTouchPlayerVisibilityTriggers?.(playerX2, this._state2.y);
             this._player?.setHidden?.(!!(this._level.playerHidden||this._level._wdEffects?.hide1));
             if (this._isDual) this._player2?.setHidden?.(!!(this._level.playerHidden||this._level._wdEffects?.hide2));
             if (this._level.checkTouchShakeTriggers) {
                 this._level.checkTouchShakeTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchShakeTriggers(playerX, this._state2.y);
+                    this._level.checkTouchShakeTriggers(playerX2, this._state2.y);
                 }
             }
             this._level.checkOnDeathTriggers?.(playerX);
             if (this._level.checkTouchOnDeathTriggers) {
                 this._level.checkTouchOnDeathTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchOnDeathTriggers(playerX, this._state2.y);
+                    this._level.checkTouchOnDeathTriggers(playerX2, this._state2.y);
                 }
             }
             this._level.checkTouchTriggers?.(playerX);
             if (this._level.checkTouchTouchTriggers) {
                 this._level.checkTouchTouchTriggers(playerX, this._state.y);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchTouchTriggers(playerX, this._state2.y);
+                    this._level.checkTouchTouchTriggers(playerX2, this._state2.y);
                 }
             }
             const isHoldingInput = Boolean(this._state?.upKeyDown);
@@ -1637,7 +1638,7 @@ class LevelEditor {
             if (this._level.checkTouchPickupTriggers) {
                 this._level.checkTouchPickupTriggers(playerX, this._state.y, this._colorManager);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchPickupTriggers(playerX, this._state2.y, this._colorManager);
+                    this._level.checkTouchPickupTriggers(playerX2, this._state2.y, this._colorManager);
                 }
             }
             this._level.checkCountTriggers?.(playerX, this._colorManager);
@@ -1647,14 +1648,14 @@ class LevelEditor {
             if (this._level.checkTouchCountTriggers) {
                 this._level.checkTouchCountTriggers(playerX, this._state.y, this._colorManager);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchCountTriggers(playerX, this._state2.y, this._colorManager);
+                    this._level.checkTouchCountTriggers(playerX2, this._state2.y, this._colorManager);
                 }
             }
             this._level.checkInstantCountTriggers?.(playerX, this._colorManager);
             if (this._level.checkTouchInstantCountTriggers) {
                 this._level.checkTouchInstantCountTriggers(playerX, this._state.y, this._colorManager);
                 if (this._isDual && !this._state2.isDead) {
-                    this._level.checkTouchInstantCountTriggers(playerX, this._state2.y, this._colorManager);
+                    this._level.checkTouchInstantCountTriggers(playerX2, this._state2.y, this._colorManager);
                 }
             }
             this._level.checkPulseTriggers(playerX);

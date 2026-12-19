@@ -46,6 +46,26 @@ test('force blocks require overlap, respect toggles and do not stack matching fo
   assert.equal(s._state.yVelocity, 1.5)
 })
 
+test('vertical dual players contact force and touch volumes in their own cells', () => {
+  const l = scene(
+    {uid:1, x:100, y:60, effectId:2069, raw:{6:90,149:2}},
+    {uid:2, x:680, y:60, effectId:2069, raw:{6:90,149:8}},
+    {uid:3, x:680, y:60, effectId:3643, raw:{51:10,445:1,444:1}},
+    {uid:4, x:610, y:60, effectId:3645, groups:[1], raw:{6:90,149:4,527:1}},
+  )
+  const s = l._scene, calls = []
+  l._getCombinedGroupOffset = () => ({x:70,y:0})
+  l._queueSpawnTrigger = t => calls.push(t.targetGroup)
+  l._wdEffects.motion = { vertical:true }
+  s._isDual = true
+  s._arrowDualX = 680
+  s._state.upKeyDown = s._state2.upKeyDown = true
+  motionStep(l,1,.5)
+  assert.deepEqual([s._state.yVelocity,s._state2.yVelocity], [1,6])
+  assert.deepEqual([s._state.upKeyDown,s._state2.upKeyDown], [true,false])
+  assert.deepEqual(calls,[10])
+})
+
 test('a touch can claim a jump and queue its group just once', () => {
   const l = scene({ uid: 4, x: 100, y: 60, effectId: 3643, raw: { 51: '75', 444: '1', 445: '1' } })
   const calls = []

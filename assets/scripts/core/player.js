@@ -3993,6 +3993,24 @@ if (this.p.isFlying || this.p.isUfo) {
     this.p._robotHoldTimer = 0;
     this._robotJumpFlameActive = false;
   }
+  _slopeTravelSpeed() {
+    const tower = this._scene._tower;
+    if (!tower) return playerSpeed;
+    const direction = this._gameLayer._wdEffects?.motion?.reversed ? -1 : 1;
+    return playerSpeed * (tower.speed || 0) * direction;
+  }
+  _towerWallX(previousX, x, previousY, y, size, left, right, low, high) {
+    if (y - size >= high - 1 || y + size <= low + 1 ||
+        previousY - size >= high - .1 || previousY + size <= low + .1) return null;
+    const fromLeft = previousX + size <= left + 1 && x + size > left;
+    const fromRight = previousX - size >= right - 1 && x - size < right;
+    if (!fromLeft && !fromRight) return null;
+    // Use the resolved coordinate for this step's remaining contacts too.
+    const resolved = fromLeft ? left - size : right + size;
+    this._setTravelPosition(resolved);
+    this._scene._tower.speed = 0;
+    return resolved;
+  }
   _gdCubeSlopeCollision(gameObj, pieceWidth, playersY, playerSize, nearbyObjects = []) {
     const none = { landed: false, died: false };
     const upsideDown = !!this.p.gravityFlipped;
@@ -4010,12 +4028,17 @@ if (this.p.isFlying || this.p.isUfo) {
     }
     const lineY = this._gdSlopeLineY(gameObj, pieceWidth);
     if (lineY === null) return none;
-    const uphill = (gameObj.hypoBy - gameObj.hypoAy) / (gameObj.hypoBx - gameObj.hypoAx) > 0;
+    const travelSpeed = this._slopeTravelSpeed();
+    const risesRight = (gameObj.hypoBy - gameObj.hypoAy) / (gameObj.hypoBx - gameObj.hypoAx) > 0;
+    const uphill = travelSpeed < 0 ? !risesRight : risesRight;
     const isFloorTop = !gameObj.slopeSolidBelow;
     const slidingDown = upsideDown ? uphill : !uphill;
     const wasOnSlope = !!this._gdWasOnSlope;
     const lastSlopeUp = this._gdLastSlopeUp === true;
-    if (wasOnSlope && lastSlopeUp && slidingDown &&
+    // A stationary or turning rider can stay on the same ramp for many
+    // ticks. Releasing that contact applies the old uphill launch velocity.
+    const sameRamp = this._scene._tower && this._gdLastSlopeObj === gameObj;
+    if (!sameRamp && wasOnSlope && lastSlopeUp && slidingDown &&
         this._gdLastSlopeTop === isFloorTop && this._gdLastSlopeTop === upsideDown) {
       return none;
     }
@@ -4054,7 +4077,7 @@ if (this.p.isFlying || this.p.isUfo) {
     if (upsideDown !== isFloorTop && flyer) {
       if (ship && pieceWidth > maxX) return none;
       const heldShipHead = this._isHoldingShipHeadSlope(gameObj) && gameObj.getSlopeSurfaceY(pieceWidth) !== null;
-      const tangent = heldShipHead ? Math.tan(gameObj.getSlopeAngleRad()) * playerSpeed : null;
+      const tangent = heldShipHead ? Math.tan(gameObj.getSlopeAngleRad()) * travelSpeed : null;
       let headStick = (slopeIntersection || slidingDown || !holding) ? 0 : (wasOnSlope ? 4 : 2);
       if (ship) {
         headStick = 0;
@@ -4095,13 +4118,13 @@ if (this.p.isFlying || this.p.isUfo) {
     if (within && !touching && ufo) within = upsideDown ? this.p.yVelocity >= 0 : this.p.yVelocity <= 0;
     let collide = touching || within;
     if (wave && holding && slidingDown) collide = false;
-    if (collide && wasOnSlope && this._gdLastSlopeYPos !== null && this._gdLastSlopeYPos !== undefined &&
+    if (!sameRamp && collide && wasOnSlope && this._gdLastSlopeYPos !== null && this._gdLastSlopeYPos !== undefined &&
         Math.abs(this._gdLastSlopeYPos - target) < 1e-6) {
       collide = false;
     }
     if (!collide) return none;
     const wdAngle = gameObj.getSlopeAngleRad();
-    const tanSpeed = playerSpeed * (window.slopeTangentD !== undefined ? window.slopeTangentD : 1);
+    const tanSpeed = travelSpeed * (window.slopeTangentD !== undefined ? window.slopeTangentD : 1);
     const surfaceY = gameObj.getSlopeSurfaceY(pieceWidth) ?? lineY;
     const risingFast = upsideDown ? this.p.yVelocity < -10 : this.p.yVelocity > 10;
     return { landed: true, died: false, candidate: {
@@ -4168,7 +4191,7 @@ if (this.p.isFlying || this.p.isUfo) {
     const pHigh = playersY + playerSize - gamemodeAddition;
     const pLastLow = playersLastY - playerSize + gamemodeAddition;
     const pLastHigh = playersLastY + playerSize - gamemodeAddition;
-    const _tanSpeed = playerSpeed * (window.slopeTangentD !== undefined ? window.slopeTangentD : 1);
+    const _tanSpeed = this._slopeTravelSpeed() * (window.slopeTangentD !== undefined ? window.slopeTangentD : 1);
     const tangent = Math.tan(angle) * _tanSpeed;
 
     if ((this.p.isFlying && !this.p.isUfo) || this.p.isWave || this.p.isSwing) {
@@ -4331,7 +4354,8 @@ if (this.p.isFlying || this.p.isUfo) {
     if (this._scene._tower) {
       // The classic fixed-speed jump alignment would nudge a walking player
       // sideways. Track the actual support instead, including one-way lifts.
-      this._towerSupport = _0x1f801b.type === solidType && _0x1f801b._eeGroups?.length ? _0x1f801b : null;
+      this._towerSupport = (_0x1f801b.type === solidType || _0x1f801b.type === slopeType) &&
+        _0x1f801b._eeGroups?.length ? _0x1f801b : null;
       this._towerSupportX = _0x1f801b.x;
       this._towerSupportY = _0x1f801b.y;
       return;
@@ -6249,6 +6273,20 @@ if (this.p.isFlying || this.p.isUfo) {
           this.killPlayer();
           return;
         } else if (_colType === slopeType) {
+          if (this._scene._tower && !this.p.isWave && !window.noClip && !gameObj.passable) {
+            // Only the ramp's vertical leg is a wall. Its low end needs to
+            // stay open for walking onto the incline in either direction.
+            const leg = gameObj.rightAx;
+            if (leg && (Math.abs(leg - gameObj.hypoAx) < .01 || Math.abs(leg - gameObj.hypoBx) < .01)) {
+              const wallX = gameObj.x + leg;
+              const stop = this._towerWallX(previousWorldX, pieceWidth, playersLastY, playersY,
+                playerSize, leg < 0 ? wallX : -Infinity, leg > 0 ? wallX : Infinity, top, bottom);
+              if (stop !== null) {
+                pieceWidth = stop;
+                continue;
+              }
+            }
+          }
           const slopeResult = this._handleSlopeCollision(
             gameObj, pieceWidth, playersY, playersLastY, left, right, top, bottom, playerSize, waveHitSize, gamemodeAddition, undefined, _0x198534
           );
@@ -6340,17 +6378,11 @@ if (this.p.isFlying || this.p.isUfo) {
               this.killPlayer();
               return;
           }
-          if (this._scene._tower && !gameObj.passable && !this.p.isWave && !window.noClip &&
-              playersY - _solidSize < bottom - 1 && playersY + _solidSize > top + 1 &&
-              playersLastY - _solidSize < bottom - .1 && playersLastY + _solidSize > top + .1) {
-            const fromLeft = previousWorldX + _solidSize <= left + 1 && pieceWidth + _solidSize > left;
-            const fromRight = previousWorldX - _solidSize >= right - 1 && pieceWidth - _solidSize < right;
-            if (fromLeft || fromRight) {
-              // The next contact and the next physics step must both start at
-              // the resolved wall face, even if this step crossed by >1 px.
-              pieceWidth = fromLeft ? left - _solidSize : right + _solidSize;
-              this._setTravelPosition(pieceWidth);
-              this._scene._tower.speed = 0;
+          if (this._scene._tower && !gameObj.passable && !this.p.isWave && !window.noClip) {
+            const stop = this._towerWallX(previousWorldX, pieceWidth, playersLastY, playersY,
+              _solidSize, left, right, top, bottom);
+            if (stop !== null) {
+              pieceWidth = stop;
               continue;
             }
           }

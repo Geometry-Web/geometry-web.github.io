@@ -1,4 +1,5 @@
 import { ease } from './logic.mjs'
+import { syncLayerColors } from './layer-colors.mjs'
 
 // GD reuses property numbers between shader types. Keep these labels local to
 // each trigger. Duration, easing and easing rate come from the common editor.
@@ -31,7 +32,13 @@ const axesOnly = new Set([2910, 2912, 2915, 2924])
 // starts interpolation from the current frame, including interrupted fades.
 export function runShader(level, trigger, state) {
   const { effectId: id, raw } = trigger
-  if (!shaderFields[id] || state.restrictedShader) return
+  if (!shaderFields[id]) return
+  if (state.restrictedShader) {
+    // Gain and bias need no neighbouring pixels. Spatial effects still
+    // require a full render target and must never bleed into other layers.
+    if (id !== 2923 || !state.layerColors) return
+    state = state.layerColors
+  }
   const shaders = state.shaders ??= {}
   const prior = shaders[id]?.value
   const from = {}, to = {}, value = {}
@@ -252,6 +259,10 @@ function attach(level) {
 }
 
 export function stepShaders(level, state, dt) {
+  const scope = state?.layerColors
+  const gain = scope?.shaders?.[2923]
+  if (gain && !advance(gain, 2923, Math.max(0,dt))) delete scope.shaders[2923]
+  if (scope || level._wdLayerColors) syncLayerColors(level,scope)
   const shaders = state?.shaders
   let active = false
   for (const key in shaders) {
@@ -278,5 +289,9 @@ export function resetShaders(level, state, keepPipeline = false) {
     current.pass.active = false
     current.pass.shadersState = empty
   } else current?.dispose()
-  if (state) delete state.shaders
+  level._wdLayerColors?.dispose()
+  if (state) {
+    delete state.shaders
+    delete state.layerColors
+  }
 }

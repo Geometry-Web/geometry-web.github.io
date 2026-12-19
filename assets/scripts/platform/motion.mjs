@@ -184,13 +184,13 @@ function indexVolumes(level, triggers) {
   return index
 }
 
-function applyVolume(level, item, player, ids, dt, motion) {
+function applyVolume(level, item, player, worldX, ids, dt, motion) {
   const { t, sin, cos, w, h } = item
   if ((t.spawnTriggered && !motion?.armed?.[t.uid]) || level._isTriggerToggledOff?.(t) ||
       level._isTriggerSaveObjectLive?.(t.uid) === false) return 0
   const scene = level._scene
   const offset = item._eeGroups?.length && level._getCombinedGroupOffset?.(item)
-  const dx = scene._playerWorldX - t.x - (offset?.x || 0)
+  const dx = worldX - t.x - (offset?.x || 0)
   const dy = player.y - t.y + (offset?.y || 0)
   const x = dx * cos - dy * sin, y = dx * sin + dy * cos
   const radius = player.isMini ? 18 : 30
@@ -239,14 +239,17 @@ export function motionStep(level, forward, dt) {
   const triggers = level._timeWarpTriggers || []
   let index = level._wdVolumes
   if (index?.triggers !== triggers || index.length !== triggers.length) index = indexVolumes(level, triggers)
-  const fixed = index.cells.get(Math.floor(scene._playerWorldX / 256))
-  if (fixed || index.moving.length) {
+  if (index.cells.size || index.moving.length) {
     for (let i = 0; i < (scene._isDual ? 2 : 1); i++) {
       const player = i ? scene._state2 : scene._state
+      if (!player || player.isDead) continue
+      const x = i ? scene._arrowDualX ?? scene._playerWorldX : scene._playerWorldX
+      const fixed = index.cells.get(Math.floor(x / 256))
+      if (!fixed && !index.moving.length) continue
       index.ids.clear()
       let push = 0
-      if (fixed) for (const item of fixed) push += applyVolume(level, item, player, index.ids, dt, motion)
-      for (const item of index.moving) push += applyVolume(level, item, player, index.ids, dt, motion)
+      if (fixed) for (const item of fixed) push += applyVolume(level, item, player, x, index.ids, dt, motion)
+      for (const item of index.moving) push += applyVolume(level, item, player, x, index.ids, dt, motion)
       if (!i) forward += push
     }
   }

@@ -44,9 +44,9 @@ export function runEffect(level, trigger) {
   const id = trigger.effectId
   const raw = trigger.raw
   const state = level._wdEffects ??= { values: {}, transitions: {} }
-  function move(name, value) {
+  function move(name, value, target = state) {
     const duration = clamp(raw[10], 0, 120)
-    state.transitions[name] = { start: state.values[name] || 0, value, duration, time: 0, easing: +raw[30], rate: +raw[85]||2 }
+    target.transitions[name] = { start: target.values[name] || 0, value, duration, time: 0, easing: +raw[30], rate: +raw[85]||2 }
   }
   if (shaderFields[id]) runShader(level,trigger,state)
   else if (areaFields[id]) runArea(level,trigger,state)
@@ -79,14 +79,16 @@ export function runEffect(level, trigger) {
       }
       scene.game.canvas.style.filter = ''
     }
-    // Canvas CSS can only address the whole frame. A restricted shader pass
-    // must never recolor unrelated layers, the player, or the interface.
-    const first=Number(raw[196]), last=Number(raw[197])
-    state.restrictedShader = (first>0 && first<=15) || (last>=0 && last<15)
-  } else if (filters[id] && !state.restrictedShader) {
-    // Like WebGL passes, skip layer-only effects before queuing transitions.
-    // Hiding them only at draw time leaks them when all layers are restored.
-    move(filters[id], id === 2922 ? clamp(raw[176], -3600, 3600) : clamp(raw[176], 0, 1))
+    // Some files store an uninitialized integer for an omitted limit.
+    const slot = (v, fallback) => Number.isInteger(+v) && +v >= 0 && +v <= 15 ? +v : fallback
+    const first = slot(raw[196], 0), last = slot(raw[197], 15)
+    state.restrictedShader = first > 0 || last < 15
+    if (!state.restrictedShader) delete state.layerColors
+    else if (state.layerColors?.first !== first || state.layerColors?.last !== last)
+      state.layerColors = { first, last, values:{}, transitions:{} }
+  } else if (filters[id]) {
+    const target = state.restrictedShader ? state.layerColors : state
+    if (target) move(filters[id], id === 2922 ? clamp(raw[176], -3600, 3600) : clamp(raw[176], 0, 1), target)
   } else if (id === 3022) {
     const group=Number(raw[51])
     const guide=level._wdGuides?.get(group)
@@ -126,6 +128,19 @@ export function runEffect(level, trigger) {
   stepEffects(level, 0, id === 2904)
 }
 
+function advanceTransitions(target, dt) {
+  let changed = false
+  for (const name in target.transitions) {
+    const step = target.transitions[name]
+    step.time += dt
+    const progress = step.duration ? Math.min(1, step.time / step.duration) : 1
+    target.values[name] = progress >= 1 ? step.value : step.start + (step.value - step.start) * ease(step,progress)
+    if (progress >= 1) delete target.transitions[name]
+    changed = true
+  }
+  return changed
+}
+
 export function stepEffects(level, dt, dirty = false) {
   const state = level._wdEffects
   if (!state) return
@@ -148,14 +163,8 @@ export function stepEffects(level, dt, dirty = false) {
     else values[name]=v
     dirty=true
   }
-  for (const name in state.transitions) {
-    const step = state.transitions[name]
-    step.time += dt
-    const progress = step.duration ? Math.min(1, step.time / step.duration) : 1
-    values[name] = step.start + (step.value - step.start) * ease(step,progress)
-    if (progress >= 1) delete state.transitions[name]
-    dirty = true
-  }
+  if (advanceTransitions(state, dt)) dirty = true
+  if (state.layerColors) advanceTransitions(state.layerColors, dt)
   stepArea(level,state,dt)
   stepMotion(level,state,dt)
   stepShaders(level,state,dt)

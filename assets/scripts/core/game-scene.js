@@ -183,11 +183,15 @@ class PracticeMode {
       physicsFrame: scene._physicsFrame,
       dualMode: !!scene._isDual,
       dualBoundsCenterY: scene._dualBoundsCenterY,
+      // Vertical and reversed sections can revisit one X at different times.
+      musicOffset: window.practiceMusicSync && Number.isFinite(scene._audio?._songClock)
+        ? scene._audio._songClock - scene._audio._getLevelSongStartOffset() : null,
       dualGameMode: scene?._getDualModeId ? scene._getDualModeId(scene._state2) : null,
       dualSwingFlipPending: !!scene._state2?._swingFlipPending,
       dualSwingGdAccel: !!scene._state2?.gdAccel,
       dualSwingWasBoosted: !!scene._state2?.wasBoosted,
       dualIsMini: !!scene._state2?.isMini,
+      dualX: scene._isDual ? scene._arrowDualX : null,
       dualY: scene._state2?.y,
       dualYVelocity: scene._state2?.yVelocity,
       dualGravityFlipped: scene._state2?.gravityFlipped,
@@ -2076,6 +2080,7 @@ class GameScene extends UIScene {
     this._level.resetCollisionTriggers?.();
     this._level.resetInstantCountTriggers?.();
     this._level.resetTimeWarpTriggers();
+    this._arrowDualX = this._isDual && Number.isFinite(checkpoint.dualX) ? checkpoint.dualX : null;
     this._level.checkToggleTriggers?.(checkpoint.x);
     this._level.restoreTimeWarpState(checkpoint.timeWarpState, checkpoint.x);
     this._level._wdPushEvent?.(64, this._state);
@@ -2099,7 +2104,7 @@ class GameScene extends UIScene {
     this._applyMirrorEffect();
     this._practiceBypassPending = false;
     if (window.practiceMusicSync) {
-      this._audio.startMusic(this._getSongOffsetForWorldX(checkpoint.x));
+      this._audio.startMusic(checkpoint.musicOffset ?? this._getSongOffsetForWorldX(checkpoint.x));
     } else if (!this._audio.musicPlaying) {
       this._audio.startMusic();
     }
@@ -2909,7 +2914,7 @@ class GameScene extends UIScene {
             applyColorTrigger(colorTrigger);
           }
           if (this._isDual && !this._state2.isDead) {
-            for (let colorTrigger of this._level.checkTouchColorTriggers(playerX, this._state2.y)) {
+            for (let colorTrigger of this._level.checkTouchColorTriggers(this._arrowDualX ?? playerX, this._state2.y)) {
               applyColorTrigger(colorTrigger);
             }
           }
@@ -2919,13 +2924,13 @@ class GameScene extends UIScene {
         if (this._level.checkTouchSpawnTriggers) {
             this._level.checkTouchSpawnTriggers(playerX, this._state.y);
             if (this._isDual && !this._state2.isDead) {
-                this._level.checkTouchSpawnTriggers(playerX, this._state2.y);
+                this._level.checkTouchSpawnTriggers(this._arrowDualX ?? playerX, this._state2.y);
             }
         }
         if (this._level.checkTouchMoveTriggers) {
             this._level.checkTouchMoveTriggers(playerX, this._state.y);
             if (this._isDual && !this._state2.isDead) {
-                this._level.checkTouchMoveTriggers(playerX, this._state2.y);
+                this._level.checkTouchMoveTriggers(this._arrowDualX ?? playerX, this._state2.y);
             }
         }
         this._level.beginGroupTransformBatch();
@@ -2935,7 +2940,7 @@ class GameScene extends UIScene {
         if (this._level.checkTouchAlphaTriggers) {
           this._level.checkTouchAlphaTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchAlphaTriggers(playerX, this._state2.y);
+            this._level.checkTouchAlphaTriggers(this._arrowDualX ?? playerX, this._state2.y);
           }
         }
         this._level.stepAlphaTriggers(subStepDelta / 60);
@@ -2947,14 +2952,14 @@ class GameScene extends UIScene {
         if (this._level.checkTouchStopTriggers) {
           this._level.checkTouchStopTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchStopTriggers(playerX, this._state2.y);
+            this._level.checkTouchStopTriggers(this._arrowDualX ?? playerX, this._state2.y);
           }
         }
         this._level.checkFollowPlayerYTriggers?.(playerX);
         if (this._level.checkTouchFollowPlayerYTriggers) {
           this._level.checkTouchFollowPlayerYTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchFollowPlayerYTriggers(playerX, this._state2.y);
+            this._level.checkTouchFollowPlayerYTriggers(this._arrowDualX ?? playerX, this._state2.y);
           }
         }
         this._level.stepFollowPlayerYTriggers?.(subStepDelta / 60);
@@ -2962,7 +2967,7 @@ class GameScene extends UIScene {
         if (this._level.checkTouchFollowTriggers) {
           this._level.checkTouchFollowTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchFollowTriggers(playerX, this._state2.y);
+            this._level.checkTouchFollowTriggers(this._arrowDualX ?? playerX, this._state2.y);
           }
         }
         this._level.stepFollowTriggers?.(subStepDelta / 60);
@@ -2972,39 +2977,39 @@ class GameScene extends UIScene {
         if (this._level.checkTouchAnimationTriggers) {
           this._level.checkTouchAnimationTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchAnimationTriggers(playerX, this._state2.y);
+            this._level.checkTouchAnimationTriggers(this._arrowDualX ?? playerX, this._state2.y);
           }
         }
         if (this._level.checkTouchToggleTriggers) {
           this._level.checkTouchToggleTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchToggleTriggers(playerX, this._state2.y);
+            this._level.checkTouchToggleTriggers(this._arrowDualX ?? playerX, this._state2.y);
           }
         }
         this._level.checkShakeTriggers?.(playerX);
         this._level.checkPlayerVisibilityTriggers?.(playerX);
         this._level.checkTouchPlayerVisibilityTriggers?.(playerX, this._state.y);
-        if (this._isDual && !this._state2.isDead) this._level.checkTouchPlayerVisibilityTriggers?.(playerX, this._state2.y);
+        if (this._isDual && !this._state2.isDead) this._level.checkTouchPlayerVisibilityTriggers?.(this._arrowDualX ?? playerX, this._state2.y);
         this._player?.setHidden?.(!!(this._level.playerHidden||this._level._wdEffects?.hide1));
         if (this._isDual) this._player2?.setHidden?.(!!(this._level.playerHidden||this._level._wdEffects?.hide2));
         if (this._level.checkTouchShakeTriggers) {
           this._level.checkTouchShakeTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchShakeTriggers(playerX, this._state2.y);
+            this._level.checkTouchShakeTriggers(this._arrowDualX ?? playerX, this._state2.y);
           }
         }
         this._level.checkOnDeathTriggers?.(playerX);
         if (this._level.checkTouchOnDeathTriggers) {
           this._level.checkTouchOnDeathTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchOnDeathTriggers(playerX, this._state2.y);
+            this._level.checkTouchOnDeathTriggers(this._arrowDualX ?? playerX, this._state2.y);
           }
         }
         this._level.checkTouchTriggers?.(playerX);
         if (this._level.checkTouchTouchTriggers) {
           this._level.checkTouchTouchTriggers(playerX, this._state.y);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchTouchTriggers(playerX, this._state2.y);
+            this._level.checkTouchTouchTriggers(this._arrowDualX ?? playerX, this._state2.y);
           }
         }
         const isHoldingInput = Boolean(this._state?.upKeyDown);
@@ -3024,7 +3029,7 @@ class GameScene extends UIScene {
         if (this._level.checkTouchPickupTriggers) {
           this._level.checkTouchPickupTriggers(playerX, this._state.y, this._colorManager);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchPickupTriggers(playerX, this._state2.y, this._colorManager);
+            this._level.checkTouchPickupTriggers(this._arrowDualX ?? playerX, this._state2.y, this._colorManager);
           }
         }
         this._level.checkCountTriggers?.(playerX, this._colorManager);
@@ -3034,14 +3039,14 @@ class GameScene extends UIScene {
         if (this._level.checkTouchCountTriggers) {
           this._level.checkTouchCountTriggers(playerX, this._state.y, this._colorManager);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchCountTriggers(playerX, this._state2.y, this._colorManager);
+            this._level.checkTouchCountTriggers(this._arrowDualX ?? playerX, this._state2.y, this._colorManager);
           }
         }
         this._level.checkInstantCountTriggers?.(playerX, this._colorManager);
         if (this._level.checkTouchInstantCountTriggers) {
           this._level.checkTouchInstantCountTriggers(playerX, this._state.y, this._colorManager);
           if (this._isDual && !this._state2.isDead) {
-            this._level.checkTouchInstantCountTriggers(playerX, this._state2.y, this._colorManager);
+            this._level.checkTouchInstantCountTriggers(this._arrowDualX ?? playerX, this._state2.y, this._colorManager);
           }
         }
         this._level.checkPulseTriggers(playerX);
@@ -3510,7 +3515,8 @@ _applyMirrorEffect() {
     if (!this._state.isBall || !this._state2.isBall) return false;
     const size1 = this._state.isMini ? 18 : 30;
     const size2 = this._state2.isMini ? 18 : 30;
-    return Math.abs(this._state.y - this._state2.y) < (size1 + size2);
+    return Math.abs(this._state.y - this._state2.y) < (size1 + size2) &&
+      Math.abs((this._arrowDualX ?? this._playerWorldX) - this._playerWorldX) < (size1 + size2);
   }
   _flipDualBallForOverlap(player, state) {
     if (!player || !state || !state.isBall) return false;
@@ -3663,6 +3669,7 @@ _applyMirrorEffect() {
   _disableDualMode() {
     if (!this._isDual) return;
     this._isDual = false;
+    this._arrowDualX = null;
     this._dualBallOverlapResolved = false;
     this._dualBallSpawnGravityLock = false;
     this._state2.isDead = true;

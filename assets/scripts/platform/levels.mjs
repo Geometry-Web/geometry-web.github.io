@@ -8,6 +8,8 @@ const packs = '/getGJMapPacks21.php'
 const gauntlets = '/getGJGauntlets21.php'
 const collections = new Set([lists, packs, gauntlets])
 const timedTypes = new Set([21, 22, 23])
+const publicTypes = new Set([0, 1, 2, 3, 4, 6, 7, 10, 11])
+const pageLimit = 48
 // These are already part of this project. Only match verified GD IDs.
 // In the original menu Bloodbath has a local slot number of 100.
 const includedFiles = new Map([
@@ -17,15 +19,20 @@ const includedFiles = new Map([
 
 // Only public browsing pages and explicitly requested, positive-ID downloads
 // may survive a session. Give downloads their own bounded storage budget.
-async function stored(path, query, record) {
+async function stored(path, query, record, levels) {
   if (!globalThis.caches) return
   const isLevel = path === download
   const pages = await caches.open(isLevel ? 'wd-download-v1' : 'wd-search-v1')
   const url = new URL('/_wd/' + (path === search ? 'search' : path.slice(1)) + '?' + query, location.origin)
   if (!record) return (await pages.match(url))?.json()
-  await pages.put(url, new Response(JSON.stringify(record)))
+  // A small index lets an ID lookup skip unrelated bodies after a reload.
+  // Keep it on the page itself so updates and eviction are atomic.
+  const response = new Response(JSON.stringify(record))
+  if (levels?.length <= 100 && publicSearch(query) && levels.every(row => /^[1-9]\d{0,9}$/.test(row[1])))
+    response.headers.set('X-WD-Level-IDs', levels.map(row => row[1]).join(','))
+  await pages.put(url, response)
   const keys = await pages.keys()
-  const limit = isLevel ? 8 : 48
+  const limit = isLevel ? 8 : pageLimit
   await Promise.all(keys.slice(0, Math.max(0, keys.length - limit)).map((k) => pages.delete(k)))
 }
 function pairs(line) {
@@ -88,6 +95,7 @@ function validate(path, query, text) {
     const id = searchID(query)
     if (!levels.length || (id && levels.some(row => row[1] !== id)))
       throw Error('Missing or mismatched level')
+    return levels
   }
   if (path === download) {
     const data = fields(text.split('#')[0])
@@ -137,6 +145,10 @@ function matches(row, query) {
 
 const transportKeys = new Set(['page', 'type', 'str', 'gameVersion', 'binaryVersion', 'secret'])
 const filters = new Set(['diff', 'demonFilter', 'len', 'star', 'noStar', 'featured', 'epic', 'coins'])
+function publicSearch(query) {
+  return publicTypes.has(+query.get('type')) &&
+    [...query.keys()].every(key => transportKeys.has(key) || filters.has(key))
+}
 function snapshotPage(path, query, pages) {
   const page = Number(query.get('page') || 0)
   const type = Number(query.get('type') || (path === lists ? 6 : 0))
@@ -207,6 +219,42 @@ function savedTotal(path, query, pages) {
   return count || undefined
 }
 
+function fromPage(query, record, source) {
+  if (typeof record?.data !== 'string' || !Number.isFinite(record.time)) return
+  const data = snapshotPage(search, query, { 'getGJLevels21:0:0': record.data })
+  if (data && !fields(data.split('#', 1)[0])[4])
+    return { data, time: record.time, source, available: 1 }
+}
+
+async function cachedID(query) {
+  const id = searchID(query)
+  for (const [key, record] of [...cache].reverse()) {
+    if (!key.startsWith(search) || !publicSearch(new URLSearchParams(key.slice(search.length)))) continue
+    const match = fromPage(query, record, 'memory')
+    if (match) return match
+  }
+  if (!globalThis.caches) return
+  const pages = await caches.open('wd-search-v1')
+  // Search the bounded public page cache newest first, never downloads,
+  // timed events, private queries, or the per-player database.
+  const keys = (await pages.keys()).slice(-pageLimit).reverse()
+  async function readPage(key) {
+    const url = new URL(key.url || key)
+    if (url.origin !== location.origin || url.pathname !== '/_wd/search' || !publicSearch(url.searchParams)) return
+    const response = await pages.match(key)
+    const ids = response?.headers.get('X-WD-Level-IDs')
+    if (!response || (ids && !ids.split(',').includes(id))) return
+    const record = await response.json()
+    validate(search, url.searchParams, record?.data)
+    return fromPage(query, record, 'cache')
+  }
+  for (let i = 0; i < keys.length; i += 4) {
+    const batch = await Promise.all(keys.slice(i, i + 4).map(key => readPage(key).catch(() => null)))
+    const match = batch.find(Boolean)
+    if (match) return match
+  }
+}
+
 async function fallback(path, query, memory) {
   if (memory) return { ...memory, source: 'memory' }
   const disk = await stored(path, query).catch(() => null)
@@ -216,14 +264,9 @@ async function fallback(path, query, memory) {
       return { ...disk, source: 'cache' }
     } catch { /* Ignore corrupt entries. */ }
   }
-  // An ID opened from a recently browsed page may have no standalone cache
-  // entry. Reuse the newest matching public metadata, never a download.
-  if (path === search && searchID(query) && +query.get('page') === 0) {
-    for (const [key, record] of [...cache].reverse()) {
-      if (!key.startsWith(search)) continue
-      const data = snapshotPage(search, query, { 'getGJLevels21:0:0': record.data })
-      if (data) return { data, time: record.time, source: 'memory', available: 1 }
-    }
+  if (path === search && searchID(query) && +query.get('page') === 0 && publicSearch(query)) {
+    const hit = await cachedID(query).catch(() => null)
+    if (hit) return hit
   }
   const levelID = query.get('levelID')
   if (path === download && !includedFiles.has(levelID)) return
@@ -277,7 +320,8 @@ export function publicData(path, params = {}, refresh = false, meta) {
   const body = query.toString(),
     key = path + body
   const canSave = collections.has(path) ||
-    (path === search && !timedTypes.has(+query.get('type'))) ||
+    (path === search && !timedTypes.has(+query.get('type')) &&
+      ![...query.keys()].some(key => /^(accountID|gjp2?|password|udid|uuid)$/i.test(key))) ||
     (path === download && /^[1-9]\d*$/.test(query.get('levelID')))
   if (pending.has(key)) return pending.get(key).then((record) => report(record, meta))
   const started = performance.now()
@@ -294,7 +338,7 @@ export function publicData(path, params = {}, refresh = false, meta) {
       }, 2000)
     }
     try {
-      let text, source = 'live'
+      let text, levels, source = 'live'
       const allowBrowser = path === search && canSave && window.useDirectInternet
       try {
         const res = await window.fetchGdApi(path, {
@@ -305,14 +349,14 @@ export function publicData(path, params = {}, refresh = false, meta) {
         })
         if (!res.ok) throw Error('HTTP ' + res.status)
         text = (await res.text()).trim()
-        validate(path, query, text)
+        levels = validate(path, query, text)
       } catch (directError) {
         if (!allowBrowser || controller.signal.aborted || text === '-1') throw directError
         const { browserSearch } = await import('./browser-levels.mjs')
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
         text = await browserSearch(query, signal)
         if (!text) throw directError
-        validate(path, query, text)
+        levels = validate(path, query, text)
         source = 'gdbrowser'
       }
       status.bytes += new Blob([text]).size
@@ -323,7 +367,7 @@ export function publicData(path, params = {}, refresh = false, meta) {
           if (cache.size >= 12) cache.delete(cache.keys().next().value)
           cache.set(key, record)
         }
-        if (text.length < (path === download ? 8000000 : 2000000)) stored(path, query, record).catch(() => {})
+        if (text.length < (path === download ? 8000000 : 2000000)) stored(path, query, record, levels).catch(() => {})
       }
       return { ...record, source }
     } catch (error) {
